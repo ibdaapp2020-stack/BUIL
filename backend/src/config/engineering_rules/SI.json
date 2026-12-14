@@ -1,0 +1,27 @@
+{
+  "code": "SI",
+  "country": "Israel",
+  "concrete": {
+    "slab_thickness_default": 0.12,
+    "beam_steel_ratio": [100, 150],
+    "column_steel_ratio": [120, 180],
+    "roof_steel_ratio": [80, 120]
+  },
+  "blocks": {
+    "internal_size_m2": 0.08,
+    "external_size_m2": 0.075
+  },
+  "waste": {
+    "blocks": 0.07,
+    "tiles": 0.07,
+    "paint": 0.10,
+    "plaster": 0.07,
+    "waterproof": 0.10,
+    "contingency": 0.06
+  },
+  "steel_grades": ["B500C", "B500A"],
+  "mamad": {
+    "wall_thickness": 0.25,
+    "steel_ratio": 180
+  }
+}

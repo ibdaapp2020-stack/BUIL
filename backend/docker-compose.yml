@@ -1,0 +1,84 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: kammut
+      POSTGRES_PASSWORD: kammut
+      POSTGRES_DB: kammut
+    ports:
+      - "5469:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kammut -d kammut"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6369:6379"
+
+  # One-shot: apply schema after Postgres is ready
+  db-push:
+    build:
+      context: .
+      target: builder
+    command: ["npx", "drizzle-kit", "push", "--force"]
+    environment:
+      DATABASE_URL: postgresql://kammut:kammut@postgres:5432/kammut
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build: .
+    ports:
+      # Host port from .env PORT (e.g. 4088); container always listens on 4000
+      - "${PORT:-4000}:4000"
+    env_file:
+      - .env
+    environment:
+      # Override host-oriented .env values for the Compose network
+      PORT: "4000"
+      DATABASE_URL: postgresql://kammut:kammut@postgres:5432/kammut
+      REDIS_URL: redis://redis:6379
+      UPLOADS_DIR: /var/www/kammut/uploads
+    volumes:
+      - uploads:/var/www/kammut/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-push:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+
+  worker:
+    build: .
+    command: ["node", "dist/workers/index.js"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://kammut:kammut@postgres:5432/kammut
+      REDIS_URL: redis://redis:6379
+      UPLOADS_DIR: /var/www/kammut/uploads
+      WORKER: "true"
+    volumes:
+      - uploads:/var/www/kammut/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-push:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      backend:
+        condition: service_started
+
+volumes:
+  pgdata:
+  uploads:

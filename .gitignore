@@ -1,0 +1,20 @@
+# Dependencies and generated output
+node_modules/
+.next/
+out/
+dist/
+build/
+.dart_tool/
+.gradle/
+coverage/
+
+# Secrets. Example env files stay tracked.
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# OS and logs
+.DS_Store
+Thumbs.db
+*.log

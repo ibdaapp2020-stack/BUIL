@@ -1,0 +1,273 @@
+{
+  "@@locale": "en",
+  "appTitle": "Kammut AI",
+  "@appTitle": { "description": "Application title" },
+
+  "login": "Login",
+  "register": "Register",
+  "email": "Email",
+  "password": "Password",
+  "name": "Name",
+  "haveAccount": "I already have an account",
+  "createAccount": "Create an account",
+  "loginSuccess": "Welcome back!",
+  "registerSuccess": "Account created — welcome!",
+
+  "projects": "Projects",
+  "newProject": "New Project",
+  "noProjectsYet": "No projects yet",
+  "createFirstProject": "Create first project",
+  "project": "Project",
+  "tryAgain": "Try again",
+  "retryFile": "Retry",
+  "retryThisFile": "Retry this file",
+  "retryingFile": "Retrying analysis…",
+  "analysisTimedOut": "Analysis timed out. The queue may not be running — check the backend worker and try again.",
+  "analysisFailed": "Plan analysis failed.",
+  "errVisionJsonParse": "The AI returned incomplete plan data. Tap Retry to analyze this file again.",
+  "errVisionTruncated": "The plan is large and analysis was cut off. Tap Retry — a second pass usually completes.",
+  "errVisionEmpty": "No plan data was returned. Tap Retry to try again.",
+  "errVisionNoResponse": "No response from the vision model. Tap Retry in a moment.",
+  "errVisionRequestTooLarge": "This file is too large for analysis. Try a smaller PDF or fewer pages.",
+  "errVisionRateLimit": "The AI is busy right now. Wait a minute, then tap Retry.",
+  "errDwgConversion": "Could not convert this DWG file. Export to PDF and upload again.",
+  "errFileNotFound": "Uploaded file is missing on the server. Please upload again.",
+  "calcTimedOut": "Calculation timed out. Try again in a moment.",
+  "calcFailed": "Calculation failed.",
+  "queueDidNotStart": "Upload succeeded but no analysis job was created. Is the worker running?",
+  "analysisComplete": "Plan analysis finished.",
+  "analysisCompleteWithFailures": "{failed} of {total} plans failed analysis.",
+  "@analysisCompleteWithFailures": {
+    "placeholders": {
+      "failed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "calcComplete": "Calculations finished.",
+  "backToLogin": "Back to login",
+
+  "uploadPlan": "Upload plan",
+  "runCalculations": "Run calculations",
+  "export": "Export",
+  "boq": "Bill of Quantities",
+  "jobStatus": "Status: {status} ({progress}%)",
+  "@jobStatus": {
+    "placeholders": {
+      "status": { "type": "String" },
+      "progress": { "type": "int" }
+    }
+  },
+
+  "settings": "Settings",
+  "logout": "Log out",
+  "subscription": "Subscription",
+  "subscriptionHint": "Stripe — check status via API",
+  "admin": "Admin",
+  "language": "Language",
+  "languageHebrew": "Hebrew",
+  "languageEnglish": "English",
+
+  "confirmBatch": "Quick confirm (yellow)",
+  "validateElements": "Validate elements",
+  "enterDimensions": "Enter dimensions",
+  "widthM": "Width (m)",
+  "heightM": "Height (m)",
+  "cancel": "Cancel",
+  "save": "Save",
+
+  "colNo": "No.",
+  "colDescription": "Description",
+  "colUnit": "Unit",
+  "colQuantity": "Qty",
+  "colPrice": "Price",
+  "colTotal": "Total",
+
+  "exportPdfRtl": "Export PDF (Hebrew RTL)",
+  "exportExcel": "Export Excel",
+  "sendWhatsapp": "Send via WhatsApp",
+  "shareLink": "Share link: {link}",
+  "@shareLink": {
+    "placeholders": {
+      "link": { "type": "String" }
+    }
+  },
+
+  "users": "Users",
+  "engineeringRules": "Engineering rules",
+
+  "jobQueued": "queued",
+  "jobProcessing": "processing",
+  "jobDone": "done",
+  "jobFailed": "failed",
+
+  "loginTagline": "Architectural plan analysis & BOQ",
+  "createFirstProjectHint": "Upload plans and generate a bill of quantities in minutes.",
+  "uploadPlans": "Upload plans",
+  "uploadPlansHint": "Select up to {max} PDF or image files at once",
+  "@uploadPlansHint": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "tapToSelectFiles": "Tap to select files",
+  "supportedFormats": "PDF, PNG, JPG, DWG",
+  "maxFilesWarning": "Only the first {max} files will be uploaded",
+  "@maxFilesWarning": {
+    "placeholders": {
+      "max": { "type": "int" }
+    }
+  },
+  "uploadProgress": "Upload progress",
+  "uploadProgressSummary": "{done} done · {failed} failed · {active} in progress ({total} total)",
+  "@uploadProgressSummary": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "failed": { "type": "int" },
+      "active": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "phasePicking": "Selected",
+  "phaseUploading": "Uploading…",
+  "stepUpload": "Upload",
+  "stepVision": "Vision",
+  "stepValidate": "Validate",
+  "stepCalculate": "Calculate",
+  "actions": "Actions",
+  "plansSection": "Plans",
+  "plansCount": "{count} plan(s) processed",
+  "@plansCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "planLabel": "Plan {id}",
+  "@planLabel": {
+    "placeholders": {
+      "id": { "type": "String" }
+    }
+  },
+
+  "exportHint": "Files download to your device and open in your PDF or spreadsheet app.",
+  "exportSaved": "Saved {filename} — open from your Downloads or file manager.",
+  "@exportSaved": {
+    "placeholders": {
+      "filename": { "type": "String" }
+    }
+  },
+  "whatsAppShareText": "Kammut AI — Bill of Quantities",
+
+  "renameProject": "Rename project",
+  "projectName": "Project name",
+  "projectRenamed": "Project renamed",
+  "uploadingFiles": "Uploading file {current} of {total}…",
+  "@uploadingFiles": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "filesQueued": "{count} files queued for analysis",
+  "@filesQueued": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "analyzingPlans": "Analyzing {done}/{total} plans…",
+  "@analyzingPlans": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "uploadComplete": "All {count} files processed",
+  "@uploadComplete": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "uploadPartialFail": "{done} done, {failed} failed",
+  "@uploadPartialFail": {
+    "placeholders": {
+      "done": { "type": "int" },
+      "failed": { "type": "int" }
+    }
+  },
+
+  "brandKammut": "Kammut",
+  "brandAi": "AI",
+  "beta": "Beta",
+  "projectsSubtitle": "Your plan folders",
+  "tabPlan": "Plan",
+  "tabAi": "AI",
+  "tabBoq": "BOQ",
+  "tabExport": "Export",
+  "tapRoomHint": "👆 Tap a room to rename or view details",
+  "planCanvasHint": "Drag to pan · pinch to zoom",
+  "planRoomCount": "{count} rooms",
+  "@planRoomCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "siStandard": "SI Standard",
+  "claudeVision": "Claude Vision",
+  "claudeVisionSub": "Analyzes Israeli plans per SI standard",
+  "analyzePlans": "Analyze plans",
+  "aiStepScan": "Scanning PDF…",
+  "aiStepScale": "Detecting scale 1:50…",
+  "aiStepWalls": "Identifying walls & openings…",
+  "aiStepRooms": "Extracting rooms…",
+  "aiStepBeams": "Detecting beams CON 3A…",
+  "aiStepBoq": "Building BOQ…",
+  "filesBadge": "{count} files",
+  "@filesBadge": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "filterAll": "All",
+  "filterConcrete": "Concrete",
+  "filterBlocks": "Blocks",
+  "filterSteel": "Steel",
+  "filterTiles": "Tiles",
+  "colAccuracy": "Acc.",
+  "boqEmpty": "Run calculations to generate BOQ",
+  "boqBasedOnRooms": "Calculated from {count} rooms using SI engineering formulas",
+  "@boqBasedOnRooms": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "boqAccuracyTitle": "BOQ confidence: {score}%",
+  "@boqAccuracyTitle": {
+    "placeholders": { "score": { "type": "int" } }
+  },
+  "boqAccuracyHigh": "Detection looks solid — still verify critical counts before ordering.",
+  "boqAccuracyMedium": "Some lines need a closer look — tap a % to see why.",
+  "boqAccuracyLow": "Low overall confidence — tap any line to see what's uncertain.",
+  "boqContingencyNote": "Includes ~{percent}% contingency + material waste so takeoff is less likely to run short.",
+  "@boqContingencyNote": {
+    "placeholders": { "percent": { "type": "int" } }
+  },
+  "boqWhyLowAccuracy": "Why this score?",
+  "boqTapLineForAccuracy": "Tap any line to see why that confidence %",
+  "boqItemAccuracyTitle": "{score}% confidence",
+  "@boqItemAccuracyTitle": {
+    "placeholders": { "score": { "type": "int" } }
+  },
+  "boqItemAccuracyWhy": "Why this number?",
+  "boqItemAccuracyClose": "Got it",
+  "boqRoomBreakdown": "Breakdown by room",
+  "claudeVision": "Claude Opus Vision",
+  "claudeVisionSub": "Reads Israeli plans (Hebrew labels) with Claude Opus",
+  "totalSummary": "Total",
+  "exportPdfShort": "Export PDF",
+  "roomName": "Room",
+  "roomRenameHint": "Room details will appear in BOQ after calculation.",
+  "deleteProject": "Delete project",
+  "deleteProjectConfirm": "Delete \"{title}\"? The project will be hidden from your list but kept on the server.",
+  "@deleteProjectConfirm": {
+    "placeholders": {
+      "title": { "type": "String" }
+    }
+  },
+  "projectDeleted": "Project deleted",
+  "ok": "OK"
+}

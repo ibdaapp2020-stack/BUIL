@@ -4,6 +4,7 @@ import { boqItems } from '../db/schema';
 import { localizeBoqLine, type BoqLang } from './boqI18n';
 
 export interface BoqRow {
+  id: string;
   itemNo: number;
   itemKey: string | null;
   /** Localized description for the requested language */
@@ -25,18 +26,20 @@ export async function getBoqRows(projectId: string, lang: BoqLang = 'he'): Promi
 
   return rows.map((r) => {
     const localized = localizeBoqLine(lang, {
+      itemKey: r.itemKey,
       descriptionHe: r.descriptionHe,
       unit: r.unit,
     });
     return {
+      id: r.id,
       itemNo: r.itemNo,
       itemKey: localized.itemKey,
       description: localized.description,
       descriptionHe: r.descriptionHe,
       unit: localized.unit,
       quantity: parseFloat(String(r.quantity)),
-      unitPrice: r.unitPrice ? parseFloat(String(r.unitPrice)) : undefined,
-      total: r.total ? parseFloat(String(r.total)) : undefined,
+      unitPrice: r.unitPrice == null ? undefined : parseFloat(String(r.unitPrice)),
+      total: r.total == null ? undefined : parseFloat(String(r.total)),
     };
   });
 }

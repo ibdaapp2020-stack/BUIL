@@ -38,7 +38,8 @@ export interface PlanFile {
   originalName: string;
   mime: string;
   size: number;
-  path: string;
+  path?: string;
+  contentUrl?: string;
   fileType: string;
   uploadedAt: string;
 }

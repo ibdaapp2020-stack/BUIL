@@ -84,7 +84,7 @@ export function SettingsScreen() {
           </button>
         </li>
         <li className="px-4 py-4 text-xs text-kam-muted">
-          {repositoryMode() === "mock" ? "Mock data" : "API"} · {t("beta")}
+          {repositoryMode() === "mock" ? "Mock data" : repositoryMode() === "local" ? "Local test" : "Live"} · {t("beta")}
         </li>
       </ul>
     </div>

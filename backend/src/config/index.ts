@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { resolveJwtSecret } from './jwtSecret';
 
 dotenv.config();
 
@@ -13,9 +14,9 @@ function required(name: string, fallback?: string): string {
 export const config = {
   port: parseInt(process.env.PORT ?? '4000', 10),
   nodeEnv: process.env.NODE_ENV ?? 'development',
-  databaseUrl: process.env.DATABASE_URL ?? 'postgresql://kammut:kammut@localhost:5432/kammut',
-  redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
-  jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
+  databaseUrl: process.env.DATABASE_URL ?? 'postgresql://kammut:kammut@127.0.0.1:5469/kammut',
+  redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6369',
+  jwtSecret: resolveJwtSecret(process.env.NODE_ENV ?? 'development', process.env.JWT_SECRET),
   claudeApiKey: process.env.CLAUDE_API_KEY ?? '',
   visionTestMode: process.env.VISION_TEST_MODE === 'true' || !process.env.CLAUDE_API_KEY,
   /** Vision model — Claude Opus for best plan reading accuracy */

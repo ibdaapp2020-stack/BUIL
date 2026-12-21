@@ -35,7 +35,7 @@ export async function confirmElement(
   const [el] = await db.select().from(elements).where(eq(elements.id, elementId)).limit(1);
   if (!el) throw new Error('Element not found');
 
-  const newStatus = action === 'accept' ? 'auto' : 'auto';
+  const newStatus = 'confirm';
   const dims = correctedDimensions ?? el.dimensions;
 
   await db

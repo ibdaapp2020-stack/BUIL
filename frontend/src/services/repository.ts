@@ -62,6 +62,7 @@ export interface AppRepository {
     type: "pdf" | "excel",
     lang: Lang,
   ): Promise<{ bytes: Uint8Array; filename: string }>;
+  downloadPlanFile(projectId: string, fileId: string): Promise<{ bytes: Uint8Array; filename: string; mime?: string }>;
 
   getSubscription(): Promise<SubscriptionInfo | null>;
   listUsers(): Promise<User[]>;

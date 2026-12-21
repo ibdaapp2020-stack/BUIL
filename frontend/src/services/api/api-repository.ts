@@ -278,6 +278,20 @@ export class ApiRepository implements AppRepository {
     return { bytes, filename: `boq-${projectId}.${type === "excel" ? "xlsx" : "pdf"}` };
   }
 
+  async downloadPlanFile(projectId: string, fileId: string) {
+    const headers = new Headers();
+    const current = token();
+    if (current) headers.set("Authorization", `Bearer ${current}`);
+    const response = await fetch(`${API_BASE_URL}/projects/${projectId}/files/${fileId}/content`, { headers });
+    if (!response.ok) throw new RepositoryError(`File download failed (${response.status})`, response.status);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    const plain = /filename=\"?([^\";]+)\"?/i.exec(disposition);
+    const filename = decodeURIComponent(encoded?.[1] ?? plain?.[1] ?? "plan");
+    return { bytes, filename, mime: response.headers.get("content-type") ?? "application/octet-stream" };
+  }
+
   async getSubscription(): Promise<SubscriptionInfo | null> {
     const data = await request<{ subscription: SubscriptionInfo | null }>("/subscriptions/me");
     return data.subscription;

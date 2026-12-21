@@ -194,6 +194,7 @@ export const boqItems = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     itemNo: integer('item_no').notNull(),
+    itemKey: varchar('item_key', { length: 100 }).notNull(),
     descriptionHe: text('description_he').notNull(),
     unit: varchar('unit', { length: 30 }).notNull(),
     quantity: numeric('quantity', { precision: 14, scale: 4 }).notNull(),
@@ -201,7 +202,10 @@ export const boqItems = pgTable(
     total: numeric('total', { precision: 14, scale: 2 }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index('boq_items_project_id_idx').on(t.projectId)]
+  (t) => [
+    index('boq_items_project_id_idx').on(t.projectId),
+    uniqueIndex('boq_items_project_item_key_idx').on(t.projectId, t.itemKey),
+  ]
 );
 
 export const corrections = pgTable(

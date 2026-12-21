@@ -50,6 +50,12 @@ router.delete('/projects/:id', authMiddleware, projectAccessMiddleware, project.
 
 // Files & upload
 router.get('/projects/:projectId/files', authMiddleware, projectAccessMiddleware, project.listFiles);
+router.get(
+  '/projects/:projectId/files/:fileId/content',
+  authMiddleware,
+  projectAccessMiddleware,
+  project.downloadProjectFile
+);
 router.post('/projects/:projectId/upload', authMiddleware, projectAccessMiddleware, upload.single('file'), async (req: ProjectAuthRequest, res: Response) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
   const projectId = param(req.params.projectId);
@@ -68,7 +74,15 @@ router.post('/projects/:projectId/upload', authMiddleware, projectAccessMiddlewa
     .returning();
 
   const job = await project.createUploadJob(projectId, fileRow.id);
-  return res.status(202).json({ jobId: job.id, jobStatus: job.status, file: fileRow });
+  const { path: _storedPath, ...publicFile } = fileRow;
+  return res.status(202).json({
+    jobId: job.id,
+    jobStatus: job.status,
+    file: {
+      ...publicFile,
+      contentUrl: `/api/projects/${projectId}/files/${fileRow.id}/content`,
+    },
+  });
 });
 
 router.post(

@@ -1,3 +1,4 @@
+import { indexPreservedPrices, preservedUnitPrice } from "@kammut/shared";
 import { buildTakeoff } from "@/services/calc/aggregate";
 import { buildItemAccuracy, type ItemAccuracyContext } from "@/services/calc/accuracy";
 import { boqDescription, boqUnit } from "@/services/calc/boq-i18n";
@@ -233,21 +234,28 @@ export class MockRepository implements AppRepository {
   private materializeCalc(projectId: string): void {
     const project = this.db.projects.find((item) => item.id === projectId);
     const rooms = this.roomsForLatestPlan(projectId);
-    const takeoff = buildTakeoff(rooms, this.rulesFor(project?.engineeringCode ?? "SI"));
-    const previous = new Map(
-      this.db.boq.filter((item) => item.projectId === projectId).map((item) => [item.itemKey, item]),
+    const roomIds = new Set(rooms.map((room) => room.id));
+    const elements = this.db.elements.filter((element) => element.roomId != null && roomIds.has(element.roomId));
+    const takeoff = buildTakeoff(rooms, this.rulesFor(project?.engineeringCode ?? "SI"), elements);
+    const previous = this.db.boq.filter((item) => item.projectId === projectId);
+    const prices = indexPreservedPrices(
+      previous.map((item) => ({
+        itemKey: item.itemKey,
+        unit: boqUnit(item.itemKey, "he"),
+        unitPrice: item.unitPrice,
+      })),
     );
+    const previousIds = new Map(previous.map((item) => [item.itemKey, item.id]));
     this.db.boq = this.db.boq.filter((item) => item.projectId !== projectId);
     this.db.breakdown = this.db.breakdown.filter((item) => item.projectId !== projectId);
     takeoff.items.forEach((item, index) => {
-      const prior = previous.get(item.itemKey);
       this.db.boq.push({
-        id: prior?.id ?? createId(),
+        id: previousIds.get(item.itemKey) ?? createId(),
         projectId,
         itemNo: index + 1,
         itemKey: item.itemKey,
         quantity: item.quantity,
-        unitPrice: prior?.unitPrice ?? null,
+        unitPrice: preservedUnitPrice(prices, item.itemKey, boqUnit(item.itemKey, "he")),
       });
     });
     for (const line of takeoff.breakdown) {
@@ -619,6 +627,16 @@ export class MockRepository implements AppRepository {
       bytes: await buildPdf({ project, lang, boq: boq.boq, breakdown: boq.breakdown }),
       filename: `boq-${projectId}.pdf`,
     };
+  }
+
+  async downloadPlanFile(projectId: string, fileId: string) {
+    this.ownProject(projectId);
+    const file = this.db.files.find((item) => item.id === fileId && item.projectId === projectId);
+    if (!file?.path || file.path.includes("..") || file.path.includes("\0")) {
+      throw new RepositoryError("File not found", 404);
+    }
+    const text = `Kammut test mode\n${file.originalName}\nThese bytes are not an AI reading of the uploaded plan.\n`;
+    return { bytes: new TextEncoder().encode(text), filename: `${file.originalName}.notice.txt` };
   }
 
   async getSubscription() {

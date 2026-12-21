@@ -1,6 +1,5 @@
-import { BOQ_DESCRIPTIONS, boqDescription } from "@/services/calc/boq-i18n";
-import { calculateRoomQuantities } from "@/services/calc/formulas";
-import type { EngineeringRules, Lang, Room } from "@/types/domain";
+import { buildProjectTakeoff, boqDescription } from "@kammut/shared";
+import type { EngineeringRules, Lang, PlanElement, Room } from "@/types/domain";
 
 export interface TakeoffItem {
   itemKey: string;
@@ -15,41 +14,60 @@ export interface TakeoffBreakdown {
   quantity: number;
 }
 
-const KEY_ORDER = Object.keys(BOQ_DESCRIPTIONS);
-
 export function buildTakeoff(
   rooms: Room[],
   rules: EngineeringRules,
+  elements: PlanElement[] = [],
 ): { items: TakeoffItem[]; breakdown: TakeoffBreakdown[] } {
-  const totals = new Map<string, number>();
-  const breakdown: TakeoffBreakdown[] = [];
-  for (const room of rooms) {
-    const lines = calculateRoomQuantities(
-      {
-        ...room,
-        areaM2: Number(room.areaM2) || 0,
-        wallAreaM2: Number(room.wallAreaM2) || 0,
-      },
-      rules,
-    );
-    for (const line of lines) {
-      totals.set(line.itemKey, (totals.get(line.itemKey) ?? 0) + line.quantity);
-      breakdown.push({
-        roomId: room.id,
-        roomName: room.name,
-        floorNo: room.floorNo,
-        itemKey: line.itemKey,
-        quantity: line.quantity,
-      });
-    }
-  }
-  const items = [...totals.entries()]
-    .sort((a, b) => KEY_ORDER.indexOf(a[0]) - KEY_ORDER.indexOf(b[0]))
-    .map(([itemKey, quantity]) => ({
-      itemKey,
-      quantity: Math.round(quantity * 10000) / 10000,
-    }));
-  return { items, breakdown };
+  const names = new Map(rooms.map((room) => [room.id, room.name]));
+  const takeoff = buildProjectTakeoff(
+    rooms.map((room) => ({
+      id: room.id,
+      floorNo: room.floorNo,
+      name: room.name,
+      areaM2: room.areaM2,
+      dimensions: room.dimensions,
+      wallAreaM2: room.wallAreaM2,
+      ceilingAreaM2: room.ceilingAreaM2,
+      openingsAreaM2: room.openingsAreaM2,
+      isBathroom: room.isBathroom,
+      isExternal: room.isExternal,
+      isMamad: room.isMamad,
+      isKitchen: room.isKitchen,
+      isStorage: room.isStorage,
+      isHall: room.isHall,
+      doorCount: room.doorCount,
+      windowCount: room.windowCount,
+      numColumns: room.numColumns,
+      colWidth: room.colWidth,
+      colDepth: room.colDepth,
+      colHeight: room.colHeight,
+      beamWidth: room.beamWidth,
+      beamHeight: room.beamHeight,
+      beamLength: room.beamLength,
+      slabThicknessM: room.slabThicknessM,
+      roofArea: room.roofArea,
+    })),
+    elements.map((element) => ({
+      id: element.id,
+      roomId: element.roomId,
+      type: element.type,
+      dimensions: element.dimensions,
+      geometry: element.geometry,
+      confidenceScore: element.confidenceScore,
+    })),
+    rules,
+  );
+  return {
+    items: takeoff.items.map((item) => ({ itemKey: item.itemKey, quantity: item.quantity })),
+    breakdown: takeoff.breakdown.map((line) => ({
+      roomId: line.roomId ?? "",
+      roomName: (line.roomId && names.get(line.roomId)) || "",
+      floorNo: line.floorNo,
+      itemKey: line.itemKey,
+      quantity: line.quantity,
+    })),
+  };
 }
 
 export function descriptionFor(itemKey: string, lang: Lang): string {

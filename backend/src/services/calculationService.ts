@@ -1,18 +1,11 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { engineeringRules, calculations, boqItems, rooms, plans, elements } from '../db/schema';
-import { loadRulesFromFile, calculateRoomQuantities } from './calculationFormulas';
-import { buildRoomInput, type VisionElementRow } from './roomInputBuilder';
-import { reconcileDoorCount } from './doorCounting';
-import { inferRoomFlags } from './roomMetrics';
-import {
-  boqDescription,
-  boqUnit,
-  generalRoomLabel,
-  localizeBoqLine,
-  type BoqLang,
-} from './boqI18n';
-import type { EngineeringRulesConfig, RoomInput } from '../types';
+import { loadRulesFromFile } from './calculationFormulas';
+import type { VisionElementRow } from './roomInputBuilder';
+import { generalRoomLabel, localizeBoqLine, type BoqLang } from './boqI18n';
+import type { EngineeringRulesConfig } from '../types';
+import { buildProjectTakeoff, indexPreservedPrices, preservedUnitPrice } from '@kammut/shared';
 
 export async function getEngineeringRules(code: string): Promise<EngineeringRulesConfig> {
   const [row] = await db.select().from(engineeringRules).where(eq(engineeringRules.code, code)).limit(1);
@@ -66,25 +59,6 @@ export async function listProjectCalculations(
   });
 }
 
-function groupElementsByRoom(rows: VisionElementRow[]): {
-  byRoomId: Map<string, VisionElementRow[]>;
-  orphans: VisionElementRow[];
-} {
-  const byRoomId = new Map<string, VisionElementRow[]>();
-  const orphans: VisionElementRow[] = [];
-  for (const el of rows) {
-    if (el.type === 'room' || el.type === 'wall') continue;
-    if (el.roomId) {
-      const list = byRoomId.get(el.roomId) ?? [];
-      list.push(el);
-      byRoomId.set(el.roomId, list);
-    } else {
-      orphans.push(el);
-    }
-  }
-  return { byRoomId, orphans };
-}
-
 export async function runProjectCalculations(
   projectId: string,
   engineeringCode = 'SI'
@@ -128,125 +102,80 @@ export async function runProjectCalculations(
         }))
       : [];
 
-  const { byRoomId, orphans } = groupElementsByRoom(elementRows);
+  const takeoff = buildProjectTakeoff(
+    roomRows.map((room) => ({
+      id: room.id,
+      floorNo: room.floorNo,
+      name: room.name,
+      areaM2: room.areaM2,
+      dimensions: room.dimensions,
+    })),
+    elementRows,
+    rules
+  );
 
-  // Non-door orphans still attach to largest room; doors are reconciled globally below
-  const nonDoorOrphans = orphans.filter((o) => o.type !== 'door');
-  if (nonDoorOrphans.length > 0 && roomRows.length > 0) {
-    const largest = [...roomRows].sort(
-      (a, b) => parseFloat(String(b.areaM2 ?? 0)) - parseFloat(String(a.areaM2 ?? 0))
-    )[0];
-    if (largest?.id) {
-      const list = byRoomId.get(largest.id) ?? [];
-      list.push(...nonDoorOrphans);
-      byRoomId.set(largest.id, list);
-    }
-  }
+  await db.transaction(async (tx) => {
+    const previous = await tx.select().from(boqItems).where(eq(boqItems.projectId, projectId));
+    const prices = indexPreservedPrices(
+      previous.map((row) => ({
+        itemKey: row.itemKey,
+        unit: row.unit,
+        unitPrice: row.unitPrice == null ? null : Number(row.unitPrice),
+      }))
+    );
 
-  await db.delete(calculations).where(eq(calculations.projectId, projectId));
-  await db.delete(boqItems).where(eq(boqItems.projectId, projectId));
+    await tx.delete(calculations).where(eq(calculations.projectId, projectId));
+    await tx.delete(boqItems).where(eq(boqItems.projectId, projectId));
 
-  const aggregated = new Map<
-    string,
-    { descriptionHe: string; unit: string; quantity: number }
-  >();
-  let itemNo = 1;
-
-  const roomsToProcess =
-    roomRows.length > 0
-      ? roomRows
-      : [
-          {
-            id: null as string | null,
-            floorNo: 1,
-            name: 'חדר לדוגמה',
-            areaM2: '12.5',
-            dimensions: { wall_area_m2: 30 },
-          },
-        ];
-
-  for (const room of roomsToProcess) {
-    const roomElements = room.id ? byRoomId.get(room.id) ?? [] : [];
-    // Per-room doors: only doors linked to this room (orphans handled globally)
-    const input: RoomInput = buildRoomInput(room, roomElements);
-
-    // Halls / empty passages still count (tiles + concrete slab)
-    if (input.areaM2 <= 0) continue;
-
-    const roomResults = calculateRoomQuantities(input, rules);
-
-    for (const r of roomResults) {
-      // Skip per-room door lines — we write one reconciled project total below
-      if (r.itemKey === 'doors') continue;
-
-      await db.insert(calculations).values({
+    for (const line of takeoff.breakdown) {
+      const unitPrice = preservedUnitPrice(prices, line.itemKey, line.unit);
+      await tx.insert(calculations).values({
         projectId,
-        roomId: room.id,
-        floorNo: input.floorNo,
-        itemKey: r.itemKey,
-        description: r.description,
-        unit: r.unit,
-        quantity: String(r.quantity),
+        roomId: line.roomId,
+        floorNo: line.floorNo,
+        itemKey: line.itemKey,
+        description: line.description,
+        unit: line.unit,
+        quantity: String(line.quantity),
+        unitPrice: unitPrice == null ? null : String(unitPrice),
+        total: unitPrice == null ? null : String(Math.round(line.quantity * unitPrice * 100) / 100),
       });
-
-      const existing = aggregated.get(r.itemKey);
-      if (existing) {
-        existing.quantity += r.quantity;
-      } else {
-        aggregated.set(r.itemKey, {
-          descriptionHe: r.descriptionHe,
-          unit: r.unit,
-          quantity: r.quantity,
-        });
-      }
     }
-  }
 
-  // Project-level door count: dedupe + reconcile vs room expectation
-  const roomFlags = roomsToProcess.map((r) => {
-    const flags = inferRoomFlags(r.name);
-    return {
-      name: r.name,
-      isHall: flags.isHall,
-      isExternal: flags.isExternal,
-      isStorage: flags.isStorage,
-    };
+    const door = takeoff.items.find((item) => item.itemKey === 'doors');
+    if (door) {
+      const unitPrice = preservedUnitPrice(prices, door.itemKey, door.unit);
+      await tx.insert(calculations).values({
+        projectId,
+        roomId: null,
+        floorNo: 1,
+        itemKey: door.itemKey,
+        description: door.description,
+        unit: door.unit,
+        quantity: String(door.quantity),
+        unitPrice: unitPrice == null ? null : String(unitPrice),
+        total: unitPrice == null ? null : String(Math.round(door.quantity * unitPrice * 100) / 100),
+      });
+    }
+
+    let itemNo = 1;
+    for (const item of takeoff.items) {
+      const unitPrice = preservedUnitPrice(prices, item.itemKey, item.unit);
+      await tx.insert(boqItems).values({
+        projectId,
+        itemNo: itemNo++,
+        itemKey: item.itemKey,
+        descriptionHe: item.descriptionHe,
+        unit: item.unit,
+        quantity: String(item.quantity),
+        unitPrice: unitPrice == null ? null : String(unitPrice),
+        total: unitPrice == null ? null : String(Math.round(item.quantity * unitPrice * 100) / 100),
+      });
+    }
   });
-  const allDoors = elementRows.filter((e) => e.type === 'door');
-  const doorDecision = reconcileDoorCount(allDoors, roomFlags);
-  if (doorDecision.count > 0) {
-    aggregated.set('doors', {
-      descriptionHe: boqDescription('doors', 'he'),
-      unit: boqUnit('doors', 'he'),
-      quantity: doorDecision.count,
-    });
-    await db.insert(calculations).values({
-      projectId,
-      roomId: null,
-      floorNo: 1,
-      itemKey: 'doors',
-      description: boqDescription('doors', 'en'),
-      unit: boqUnit('doors', 'he'),
-      quantity: String(doorDecision.count),
-    });
-  }
-
-  for (const [, agg] of aggregated) {
-    await db.insert(boqItems).values({
-      projectId,
-      itemNo: itemNo++,
-      descriptionHe: agg.descriptionHe,
-      unit: agg.unit,
-      quantity: String(round4(agg.quantity)),
-    });
-  }
 
   return {
-    itemCount: aggregated.size,
-    roomCount: roomsToProcess.filter((r) => parseFloat(String(r.areaM2 ?? 0)) > 0).length,
+    itemCount: takeoff.items.length,
+    roomCount: takeoff.roomCount,
   };
-}
-
-function round4(n: number): number {
-  return Math.round(n * 10000) / 10000;
 }

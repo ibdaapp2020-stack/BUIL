@@ -15,21 +15,17 @@ Node.js + Express API for architectural plan analysis and BOQ generation.
 
 ## Quick start
 
+Windows commands for Mock, local Postgres, and the API are in the repository root `README.md`.
+
 ```bash
 cd backend
-cp .env.example .env
-yarn install
+node scripts/ensure-local-env.mjs
+npm install
 
-# Start Postgres + Redis (from backend/)
+# Postgres on host port 5469 and Redis on 6369. Does not start db-push.
 docker compose up -d postgres redis
-
-# Apply schema (init SQL runs on first postgres start, or:)
-psql $DATABASE_URL -f migrations/0000_init.sql
-
-yarn seed          # admin + test user + SI rules
-yarn start         # API on :4000
-yarn worker:start  # separate terminal — BullMQ workers
-yarn test          # calculation unit tests
+npm run migrate:local
+npm start
 ```
 
 ## Environment

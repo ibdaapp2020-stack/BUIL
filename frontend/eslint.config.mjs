@@ -11,9 +11,14 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    ".next-local/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "e2e/**",
+    "playwright.config.ts",
+    "playwright.local.config.ts",
+    "test-results/**",
   ]),
 ]);
 

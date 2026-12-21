@@ -6,6 +6,6 @@ export default defineConfig({
   out: './migrations',
   dialect: 'postgresql',
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? 'postgresql://kammut:kammut@localhost:5432/kammut',
+    url: process.env.DATABASE_URL ?? 'postgresql://kammut:kammut@127.0.0.1:5469/kammut',
   },
 });

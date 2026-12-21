@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import path from 'path';
 import { config } from './config';
 import routes from './routes';
 import { errorHandler } from './middlewares/auth';
@@ -17,7 +16,10 @@ export async function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  app.use(cors({ origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(',') }));
+  app.use(cors({
+    origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(','),
+    exposedHeaders: ['Content-Disposition'],
+  }));
 
   app.use(
     rateLimit({
@@ -53,9 +55,6 @@ export async function createApp() {
   });
 
   app.use('/api', routes);
-
-  // Serve exports for download links
-  app.use('/uploads', express.static(path.resolve(config.uploadsDir)));
 
   app.use(errorHandler);
 

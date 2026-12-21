@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { InlineAlert } from "@/components/ui/toast-host";
 import { useI18n } from "@/hooks/use-i18n";
+import { repositoryMode } from "@/services";
 import type { FileJobState } from "@/types/domain";
 import { activeAiStep, humanizeJobError, isTerminalPhase } from "@/utils/jobs";
 
@@ -58,6 +59,11 @@ export function AiTab({
 
   return (
     <div className="space-y-4 p-4">
+      {repositoryMode() !== "live" && (
+        <p className="rounded-xl border border-kam-warning/50 bg-kam-card px-3 py-2 text-xs leading-5 text-kam-secondary">
+          {t(repositoryMode() === "local" ? "localVisionNotice" : "mockVisionNotice")}
+        </p>
+      )}
       {pipelineError && (
         <>
           <InlineAlert message={humanizeJobError(pipelineError, copy)} />
@@ -94,8 +100,10 @@ export function AiTab({
           ))}
         </div>
         <div>
-          <p className="text-base font-extrabold text-kam-bright">🤖 {t("claudeVision")}</p>
-          <p className="text-xs text-kam-muted">{t("claudeVisionSub")}</p>
+          <p className="text-base font-extrabold text-kam-bright">
+            {repositoryMode() === "live" ? `🤖 ${t("claudeVision")}` : t("mockVisionTitle")}
+          </p>
+          <p className="text-xs text-kam-muted">{repositoryMode() === "live" ? t("claudeVisionSub") : t("mockVisionSub")}</p>
         </div>
         {steps.map(([label, icon], index) => {
           const done = !pipelineFailed && index < step;

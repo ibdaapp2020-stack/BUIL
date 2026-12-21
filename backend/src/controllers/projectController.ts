@@ -19,6 +19,16 @@ import type { ProjectAuthRequest } from '../middlewares/projectAccess';
 import type { Response } from 'express';
 import { param } from '../utils/param';
 import { detectFileType, resolveUploadMime } from '../utils/helpers';
+import { config } from '../config';
+import { publicJobResult, resolveUploadFile } from '../services/uploadAccess';
+
+function publicStoredFile(projectId: string, file: typeof files.$inferSelect) {
+  const { path: _storedPath, ...rest } = file;
+  return {
+    ...rest,
+    contentUrl: `/api/projects/${projectId}/files/${file.id}/content`,
+  };
+}
 
 function langFromRequest(req: ProjectAuthRequest) {
   return resolveBoqLang({
@@ -57,7 +67,11 @@ export async function getProject(req: ProjectAuthRequest, res: Response) {
 
   const projectFiles = await db.select().from(files).where(eq(files.projectId, id));
   const projectPlans = await db.select().from(plans).where(eq(plans.projectId, id));
-  return res.json({ project: req.project, files: projectFiles, plans: projectPlans });
+  return res.json({
+    project: req.project,
+    files: projectFiles.map((file) => publicStoredFile(id, file)),
+    plans: projectPlans,
+  });
 }
 
 export async function updateProject(req: ProjectAuthRequest, res: Response) {
@@ -92,18 +106,47 @@ export async function deleteProject(req: ProjectAuthRequest, res: Response) {
 }
 
 export async function listFiles(req: ProjectAuthRequest, res: Response) {
-  const rows = await db.select().from(files).where(eq(files.projectId, param(req.params.projectId)));
-  return res.json({ files: rows });
+  const projectId = param(req.params.projectId);
+  const rows = await db.select().from(files).where(eq(files.projectId, projectId));
+  return res.json({
+    files: rows.map((file) => publicStoredFile(projectId, file)),
+  });
+}
+
+export async function downloadProjectFile(req: ProjectAuthRequest, res: Response) {
+  const projectId = param(req.params.projectId);
+  const fileId = param(req.params.fileId);
+  const [file] = await db
+    .select()
+    .from(files)
+    .where(and(eq(files.id, fileId), eq(files.projectId, projectId)))
+    .limit(1);
+  if (!file) return res.status(404).json({ error: 'File not found' });
+
+  const resolved = resolveUploadFile({
+    uploadsDir: config.uploadsDir,
+    storedPath: file.path,
+    maxBytes: config.maxUploadSizeMb * 1024 * 1024,
+  });
+  if ('error' in resolved) {
+    const status = resolved.error === 'SIZE' ? 413 : resolved.error === 'TYPE' ? 415 : 404;
+    return res.status(status).json({ error: 'File is not available' });
+  }
+  res.setHeader('Content-Type', file.mime || 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return res.download(resolved.absolutePath, file.originalName);
 }
 
 export async function getJob(req: ProjectAuthRequest, res: Response) {
   const [job] = await db.select().from(jobs).where(eq(jobs.id, param(req.params.jobId))).limit(1);
   if (!job) return res.status(404).json({ error: 'Job not found' });
+  const owned = await getOwnedActiveProject(req.user!.sub, job.projectId);
+  if (!owned) return res.status(404).json({ error: 'Job not found' });
   return res.json({
     id: job.id,
     status: job.status,
     progress: job.progress,
-    result: job.resultPath,
+    result: publicJobResult(job.resultPath),
     error: job.error,
   });
 }
@@ -134,7 +177,7 @@ export async function getJobsBatch(req: ProjectAuthRequest, res: Response) {
       id: job.id,
       status: job.status,
       progress: job.progress,
-      result: job.resultPath,
+      result: publicJobResult(job.resultPath),
       error: job.error,
     })),
   });
@@ -352,16 +395,38 @@ export async function retryVisionJob(req: ProjectAuthRequest, res: Response) {
 }
 
 export async function updateBoqPrices(req: ProjectAuthRequest, res: Response) {
+  const projectId = param(req.params.projectId);
   const { items } = req.body as { items: { id: string; unitPrice: number }[] };
-  for (const item of items ?? []) {
-    const [row] = await db.select().from(boqItems).where(eq(boqItems.id, item.id)).limit(1);
-    if (row) {
-      const total = parseFloat(String(row.quantity)) * item.unitPrice;
-      await db
-        .update(boqItems)
-        .set({ unitPrice: String(item.unitPrice), total: String(total) })
-        .where(eq(boqItems.id, item.id));
-    }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'items required' });
+  }
+  try {
+    await db.transaction(async (tx) => {
+      for (const item of items) {
+        if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
+          throw new Error('Invalid unit price');
+        }
+        const [row] = await tx
+          .select()
+          .from(boqItems)
+          .where(and(eq(boqItems.id, item.id), eq(boqItems.projectId, projectId)))
+          .limit(1);
+        if (!row) throw new Error('BOQ item not found');
+        const total = parseFloat(String(row.quantity)) * item.unitPrice;
+        await tx
+          .update(boqItems)
+          .set({ unitPrice: String(item.unitPrice), total: String(total) })
+          .where(and(eq(boqItems.id, item.id), eq(boqItems.projectId, projectId)));
+        await tx
+          .update(calculations)
+          .set({ unitPrice: String(item.unitPrice) })
+          .where(and(eq(calculations.projectId, projectId), eq(calculations.itemKey, row.itemKey)));
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Invalid price update';
+    const status = message === 'BOQ item not found' ? 404 : 400;
+    return res.status(status).json({ error: message });
   }
   return res.json({ ok: true });
 }

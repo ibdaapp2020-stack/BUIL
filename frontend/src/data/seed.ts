@@ -1,4 +1,4 @@
-import si from "@/data/engineering-rules/SI.json";
+import si from "@kammut/shared/constants/SI.json";
 import { buildTakeoff } from "@/services/calc/aggregate";
 import type { EngineeringRules, PlanElement, Room } from "@/types/domain";
 
@@ -239,7 +239,8 @@ function villaElements(): PlanElement[] {
 
 export function createSeed(): MockDatabase {
   const rooms = villaRooms();
-  const takeoff = buildTakeoff(rooms, SI_RULES);
+  const elements = villaElements();
+  const takeoff = buildTakeoff(rooms, SI_RULES, elements);
   return {
     users: [
       {
@@ -290,12 +291,12 @@ export function createSeed(): MockDatabase {
         fileId: DEMO_FILE_ID,
         floorsCount: 1,
         scale: "1:50",
-        rawMeta: { source: "seed", vision: "sample" },
+        rawMeta: { source: "mock-seed", note: "Sample rooms for test mode. Not an AI reading of a plan." },
         createdAt: SEEDED_AT,
       },
     ],
     rooms,
-    elements: villaElements(),
+    elements,
     jobs: [],
     boq: takeoff.items.map((item, index) => ({
       id: `boq-${index + 1}`,

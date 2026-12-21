@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { FloorPlanCanvas } from "@/components/shared/floor-plan-canvas";
 import { PlanViewer } from "@/features/projects/screens/plan-viewer";
 import { useI18n } from "@/hooks/use-i18n";
+import { getRepository, repositoryMode } from "@/services";
 import type { FileJobState, Plan, Room } from "@/types/domain";
 import { formatQty, roomColor } from "@/utils/boq";
 import { extractBbox, roomTypeOf } from "@/utils/floor-plan";
@@ -39,8 +40,25 @@ export function PlanTab({
   const withBbox = useMemo(() => rooms.filter((room) => extractBbox(room)), [rooms]);
   const step = jobs.some((job) => !isTerminalPhase(job.phase)) ? 1 : rooms.length > 0 ? 2 : 0;
 
+  const selectedPlan = plans.find((plan) => plan.id === planId);
+  async function downloadPlan() {
+    if (!selectedPlan) return;
+    const file = await getRepository().downloadPlanFile(projectId, selectedPlan.fileId);
+    const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.mime || "application/octet-stream" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-4 p-4 pb-24">
+      {repositoryMode() !== "live" && (
+        <p className="rounded-xl border border-kam-warning/50 bg-kam-card px-3 py-2 text-xs leading-5 text-kam-secondary">
+          {t(repositoryMode() === "local" ? "localVisionNotice" : "mockVisionNotice")}
+        </p>
+      )}
       <input
         id="plan-file-input"
         ref={inputRef}
@@ -152,6 +170,11 @@ export function PlanTab({
             </div>
           </section>
           <UploadCard uploading={uploading} onClick={() => inputRef.current?.click()} onFiles={onUpload} />
+          {planId && selectedPlan && (
+            <button type="button" className="text-xs font-bold text-kam-bright" onClick={() => void downloadPlan()}>
+              {t("downloadPlan")}
+            </button>
+          )}
           {planId && <PlanViewer projectId={projectId} planId={planId} />}
         </>
       )}

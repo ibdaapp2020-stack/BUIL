@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import {
+  calcBlock15Internal as sharedBlock15,
+  calculateRoomQuantities as sharedRoomQuantities,
+  estimateWallAreaM2,
+  reconcileDoorCount,
+} from "@kammut/shared";
 import { calcBlock15Internal, calculateRoomQuantities, calcConcreteSlab } from "@/services/calc/formulas";
 import { SI_RULES } from "@/data/seed";
 import type { RoomInput } from "@/types/domain";
@@ -25,5 +31,15 @@ describe("calculation formulas", () => {
     expect(doors?.quantity).toBe(1);
     expect(lines.some((line) => line.itemKey === "block15")).toBe(true);
     expect(lines.some((line) => line.itemKey === "floor_tiles")).toBe(true);
+  });
+
+  it("matches the shared engine for the same room, wall estimate, and door reconcile", () => {
+    expect(calcBlock15Internal(20, SI_RULES)).toBe(sharedBlock15(20, SI_RULES));
+    expect(calculateRoomQuantities(room, SI_RULES)).toEqual(sharedRoomQuantities(room, SI_RULES));
+    expect(estimateWallAreaM2(0, { isExternal: false, isMamad: false })).toBe(0);
+    expect(estimateWallAreaM2(Number.NaN, { isExternal: false, isMamad: false })).toBe(0);
+    const doors = reconcileDoorCount([], [{ name: "סלון" }, { name: "מסדרון", isHall: true }]);
+    expect(doors.count).toBe(1);
+    expect(doors.source).toBe("estimated");
   });
 });

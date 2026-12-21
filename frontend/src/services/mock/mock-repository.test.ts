@@ -58,6 +58,18 @@ describe("mock repository CRUD", () => {
     const priced = await data.getBoq(DEMO_PROJECT_ID, { lang: "en", search: "concrete" });
     const updated = priced.boq.find((line) => line.id === first.id);
     expect(updated?.unitPrice).toBe(100);
+    await data.runCalc(DEMO_PROJECT_ID);
+    data.completePendingJobs();
+    const afterCalc = await data.getBoq(DEMO_PROJECT_ID, { lang: "he" });
+    expect(afterCalc.boq.find((line) => line.id === first.id)?.unitPrice).toBe(100);
+
+    const other = await data.createProject({ title: "פרויקט אחר", language: "he" });
+    await data.runCalc(other.project.id);
+    data.completePendingJobs();
+    const otherBoq = await data.getBoq(other.project.id, { lang: "he" });
+    expect(otherBoq.boq.every((line) => line.unitPrice == null)).toBe(true);
+    const still = await data.getBoq(DEMO_PROJECT_ID, { lang: "he" });
+    expect(still.boq.find((line) => line.id === first.id)?.unitPrice).toBe(100);
     expect(updated?.total).toBe(Math.round(first.quantity * 100 * 100) / 100);
   });
 

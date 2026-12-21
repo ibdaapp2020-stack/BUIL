@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $Root = Split-Path $PSScriptRoot -Parent
-Set-Location (Join-Path $Root "backend")
-node scripts/ensure-local-env.mjs
-node scripts/migrate-local.mjs
-node scripts/migrate-local.mjs
+Set-Location $Root
+node scripts/local/ensure-local-env.mjs
+node scripts/local/migrate-local.mjs
+node scripts/local/migrate-local.mjs

@@ -1,9 +1,14 @@
 # Dependencies and generated output
 node_modules/
 .next/
+.next-local/
 out/
 dist/
 build/
+uploads/
+.local/
+test-results/
+playwright-report/
 .dart_tool/
 .gradle/
 coverage/
@@ -18,3 +23,5 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+*.tsbuildinfo
+next-env.d.ts

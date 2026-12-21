@@ -5,7 +5,7 @@ if (-not $docker) {
   $candidate = "C:\Program Files\Docker\Docker\resources\bin\docker.exe"
   if (Test-Path $candidate) { $env:Path = "$(Split-Path $candidate);$env:Path" }
 }
-Set-Location (Join-Path $Root "backend")
+Set-Location $Root
 $engine = $false
 if (Get-Command docker -ErrorAction SilentlyContinue) {
   $previous = $ErrorActionPreference
@@ -19,5 +19,5 @@ if ($engine) {
   docker compose ps postgres redis
 } else {
   Write-Output "Docker engine is not running. Starting local PostgreSQL on 5469 and Redis on 6369."
-  node scripts/start-local-engines.mjs
+  node scripts/local/start-local-engines.mjs
 }

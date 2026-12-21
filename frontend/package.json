@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node ./node_modules/typescript/lib/tsc.js -p ../shared/tsconfig.json && next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

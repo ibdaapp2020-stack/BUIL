@@ -1,5 +1,7 @@
 # Kammut AI
 
+ב־Vercel המיובא הוא ממשק ה־Next.js שבתיקיית `frontend`. הקובץ `vercel.json` בשורש מפנה אליו. ה־API וה־Flutter נשארים בריפו, אבל ה־API רץ מקומית עם PostgreSQL ו־Redis ולא כשירות ב־Vercel.
+
 הפקת כתב כמויות מתוכניות בנייה. ברירת המחדל של הממשק היא Mock. מצב Local Test מדבר עם ה־API המקומי ו־PostgreSQL על פורט 5469. מצב Live אינו מופעל.
 
 ## דרישות

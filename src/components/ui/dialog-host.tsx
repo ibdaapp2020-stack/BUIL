@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useDialogStore } from "@/store/dialog-store";
 
 const textSchema = z.object({
-  value: z.string().trim().min(1).max(500),
+  value: z.string().trim().max(500),
 });
 
 const twoSchema = z.object({
@@ -26,7 +26,7 @@ export function DialogHost() {
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-md rounded-3xl border border-kam-border bg-kam-card p-5 shadow-2xl"
+        className="w-full max-w-md rounded-xl border border-border bg-white p-5 shadow-2xl"
       >
         {current.kind === "confirm" && (
           <SimpleDialog

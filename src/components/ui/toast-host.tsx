@@ -18,7 +18,7 @@ export function ToastHost() {
       {items.map((item) => (
         <div
           key={item.id}
-          className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border bg-kam-card/95 px-4 py-3 shadow-lg backdrop-blur ${toneClass[item.tone]}`}
+          className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border bg-white px-4 py-3 shadow-lg ${toneClass[item.tone]}`}
           role="status"
         >
           <p className="flex-1 text-sm font-semibold text-kam-text">{item.message}</p>

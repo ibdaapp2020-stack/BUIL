@@ -13,7 +13,7 @@ import {
 import { findJob, findJobs, insertJob, updateJob } from "@/repositories/jobs";
 import { updateBoqPrices as persistBoqPrices } from "@/repositories/boq";
 import { dispatchVisionJob, dispatchCalcJob } from "@/services/jobDispatcher";
-import { listPlanElements, listPlanRooms, updateRoomName, confirmElement, batchConfirmElements } from "@/services/validationService";
+import { listPlanElements, listPlanRooms, updateRoomRecord, confirmElement, batchConfirmElements } from "@/services/validationService";
 import { getBoqRows, generatePdf, generateExcel } from "@/services/reportingService";
 import { listProjectCalculations } from "@/services/calculationService";
 import { softDeleteOwnedProject, getOwnedActiveProject } from "@/services/projectAccessService";
@@ -190,9 +190,24 @@ export async function listRooms(req: ProjectAuthRequest, res: HttpResponse) {
 }
 
 export async function updateRoom(req: ProjectAuthRequest, res: HttpResponse) {
-  const { name } = req.body as { name?: string };
-  if (!name?.trim()) return res.status(400).json({ error: 'Name required' });
-  const room = await updateRoomName(param(req.params.roomId), name);
+  const body = req.body as {
+    name?: string;
+    areaM2?: number;
+    wallAreaM2?: number;
+    ceilingAreaM2?: number;
+    openingsAreaM2?: number;
+    doorCount?: number;
+    windowCount?: number;
+    floorNo?: number;
+    isBathroom?: boolean;
+    isExternal?: boolean;
+    isMamad?: boolean;
+    isKitchen?: boolean;
+    isStorage?: boolean;
+    isHall?: boolean;
+  };
+  if (body.name !== undefined && !body.name.trim()) return res.status(400).json({ error: 'Name required' });
+  const room = await updateRoomRecord(param(req.params.roomId), body);
   if (!room) return res.status(404).json({ error: 'Room not found' });
   return res.json({ room });
 }

@@ -225,6 +225,32 @@ export interface ProjectQuery {
   dir?: SortDir;
 }
 
+export interface ProjectSummary extends Project {
+  planCount: number;
+  roomCount: number;
+  previewFileId: string | null;
+  previewMime: string | null;
+  hasBoq: boolean;
+  boqItemCount: number;
+}
+
+export interface RoomUpdateInput {
+  name?: string;
+  areaM2?: number;
+  wallAreaM2?: number;
+  ceilingAreaM2?: number;
+  openingsAreaM2?: number;
+  doorCount?: number;
+  windowCount?: number;
+  floorNo?: number;
+  isBathroom?: boolean;
+  isExternal?: boolean;
+  isMamad?: boolean;
+  isKitchen?: boolean;
+  isStorage?: boolean;
+  isHall?: boolean;
+}
+
 export interface BoqQuery {
   lang: Lang;
   search?: string;

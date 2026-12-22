@@ -188,7 +188,7 @@ export class ApiRepository implements AppRepository {
     return (data.rooms ?? []).map(normalizeRoom);
   }
 
-  async updateRoom(projectId: string, planId: string, roomId: string, input: { name: string }) {
+  async updateRoom(projectId: string, planId: string, roomId: string, input: import("@/types/domain").RoomUpdateInput) {
     const data = await request<{ room: Room }>(`/projects/${projectId}/plan/${planId}/rooms/${roomId}`, {
       method: "PUT",
       body: JSON.stringify(input),
@@ -329,10 +329,20 @@ export class ApiRepository implements AppRepository {
 
 function normalizeRoom(room: Room): Room {
   const raw = room as Room & { area_m2?: number; wall_area_m2?: number };
+  const dims = (room.dimensions ?? {}) as Record<string, unknown>;
+  const wallFromDims = Number(dims.wall_area_m2 ?? 0);
   return {
     ...room,
     areaM2: Number(raw.areaM2 ?? raw.area_m2 ?? 0),
-    wallAreaM2: Number(raw.wallAreaM2 ?? raw.wall_area_m2 ?? 0),
+    wallAreaM2: Number(raw.wallAreaM2 ?? raw.wall_area_m2 ?? (wallFromDims > 0 ? wallFromDims : 0)),
+    ceilingAreaM2: room.ceilingAreaM2 ?? (Number(dims.ceiling_area_m2 ?? 0) || undefined),
+    openingsAreaM2: room.openingsAreaM2 ?? (Number(dims.openings_area_m2 ?? 0) || undefined),
+    doorCount: room.doorCount ?? (dims.door_count == null ? undefined : Number(dims.door_count)),
+    windowCount: room.windowCount ?? (dims.window_count == null ? undefined : Number(dims.window_count)),
+    isBathroom: room.isBathroom ?? dims.is_bathroom === true,
+    isExternal: room.isExternal ?? dims.is_external === true,
+    isMamad: room.isMamad ?? dims.is_mamad === true,
+    isKitchen: room.isKitchen ?? dims.is_kitchen === true,
     bbox: Array.isArray(room.bbox) ? room.bbox.map(Number) : room.bbox,
   };
 }

@@ -1,23 +1,34 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { AppHeader, ErrorState, Spinner, TabBar } from "@/components/shared/chrome";
+import { ErrorState, Spinner } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
-import { routes } from "@/config/routes";
-import { AiTab } from "@/features/projects/screens/ai-tab";
+import { routes, type ProjectTab } from "@/config/routes";
 import { BoqTab } from "@/features/projects/screens/boq-tab";
 import { ExportTab } from "@/features/projects/screens/export-tab";
+import { OverviewTab } from "@/features/projects/screens/overview-tab";
 import { PlanTab } from "@/features/projects/screens/plan-tab";
+import { PlanViewer } from "@/features/projects/screens/plan-viewer";
+import { RoomsTab } from "@/features/projects/screens/rooms-tab";
 import { useProjectWorkspace } from "@/features/projects/use-project-workspace";
 import { useI18n } from "@/hooks/use-i18n";
+import { getRepository } from "@/repositories";
+import { toast } from "@/store/toast-store";
 
-export function ProjectShellScreen({ projectId, initialTab }: { projectId: string; initialTab: number }) {
-  const { t } = useI18n();
+const TABS: { id: ProjectTab; label: "overview" | "plansSection" | "rooms" | "elements" | "boq" | "reports" }[] = [
+  { id: "overview", label: "overview" },
+  { id: "plans", label: "plansSection" },
+  { id: "rooms", label: "rooms" },
+  { id: "elements", label: "elements" },
+  { id: "boq", label: "boq" },
+  { id: "reports", label: "reports" },
+];
+
+export function ProjectShellScreen({ projectId, tab }: { projectId: string; tab: ProjectTab }) {
+  const { t, locale } = useI18n();
   const router = useRouter();
-  const workspace = useProjectWorkspace(projectId, initialTab);
-  const [menu, setMenu] = useState(false);
+  const workspace = useProjectWorkspace(projectId, 0);
 
   if (workspace.loading && !workspace.project) return <Spinner />;
   if (workspace.error && !workspace.project) {
@@ -29,83 +40,98 @@ export function ProjectShellScreen({ projectId, initialTab }: { projectId: strin
     );
   }
 
-  const tabs = [
-    { label: t("tabPlan"), icon: "🗺️" },
-    { label: t("tabAi"), icon: "🤖" },
-    { label: t("tabBoq"), icon: "📋" },
-    { label: t("tabExport"), icon: "📤" },
-  ];
+  async function exportPdf() {
+    try {
+      const file = await getRepository().downloadExport(projectId, "pdf", locale);
+      const blob = new Blob([Uint8Array.from(file.bytes)], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast.success(t("exportSaved", { filename: file.filename }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-5xl flex-col">
-      <AppHeader
-        showBack
-        onBack={() => router.push(routes.projects)}
-        subtitle={workspace.project?.title}
-        meta={workspace.project?.address}
-        trailing={
-          <button
-            type="button"
-            aria-label={t("actions")}
-            className="grid h-9 w-9 place-items-center rounded-xl text-kam-secondary hover:bg-white/5"
-            onClick={() => setMenu((open) => !open)}
-          >
-            <MoreHorizontal size={20} />
-          </button>
-        }
-      />
-      {menu && (
-        <div className="mx-3 mt-2 rounded-2xl border border-kam-border bg-kam-card p-2">
-          <button type="button" className="block w-full rounded-xl px-3 py-2 text-start hover:bg-white/5" onClick={() => { setMenu(false); void workspace.renameProject(); }}>
-            {t("renameProject")}
-          </button>
-          <button type="button" className="block w-full rounded-xl px-3 py-2 text-start text-kam-error hover:bg-white/5" onClick={() => { setMenu(false); void workspace.deleteProject(); }}>
-            {t("deleteProject")}
-          </button>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">{workspace.project?.title}</h1>
+          <p className="text-sm text-muted">{workspace.project?.address || t("noAddress")}</p>
         </div>
-      )}
-      <TabBar tabs={tabs} index={workspace.tab} onChange={workspace.setTab} />
-      <div className="flex-1">
-        {workspace.tab === 0 && (
-          <PlanTab
-            projectId={projectId}
-            planId={workspace.planId}
-            plans={workspace.plans}
-            rooms={workspace.rooms}
-            loading={workspace.loading}
-            uploading={workspace.uploading}
-            jobs={workspace.jobs}
-            onUpload={(files) => void workspace.uploadList(files)}
-            onRenameRoom={(id, name) => void workspace.renameRoom(id, name)}
-            onRetryJob={(job) => void workspace.retryJob(job)}
-            onSelectPlan={(id) => void workspace.selectPlan(id)}
-          />
-        )}
-        {workspace.tab === 1 && (
-          <AiTab
-            jobs={workspace.jobs}
-            planCount={workspace.plans.length}
-            calcRunning={workspace.calcRunning}
-            pipelineError={workspace.pipelineError}
-            onRunCalc={() => void workspace.runCalc()}
-            onRetryUpload={() => document.getElementById("plan-file-input")?.click()}
-            onRetryJob={(job) => void workspace.retryJob(job)}
-          />
-        )}
-        {workspace.tab === 2 && (
-          <BoqTab response={workspace.boq} loading={workspace.boqLoading} onRefresh={() => void workspace.loadBoq()} projectId={projectId} />
-        )}
-        {workspace.tab === 3 && <ExportTab projectId={projectId} boq={workspace.boq?.boq ?? []} />}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void workspace.promptEditProject()}>{t("editProject")}</Button>
+          <Button variant="outline" onClick={() => void workspace.renameProject()}>{t("renameProject")}</Button>
+          <Button variant="danger" onClick={() => void workspace.deleteProject()}>{t("deleteProject")}</Button>
+        </div>
       </div>
-      {workspace.tab === 0 && !workspace.uploading && (
-        <button
-          type="button"
-          onClick={() => document.getElementById("plan-file-input")?.click()}
-          className="fixed bottom-5 end-5 rounded-2xl bg-kam-accent px-4 py-3 text-sm font-bold text-white shadow-lg"
-        >
-          {t("uploadPlan")}
-        </button>
+      <div className="flex gap-1 overflow-x-auto border-b border-border">
+        {TABS.map((item) => (
+          <Link
+            key={item.id}
+            href={routes.project(projectId, item.id)}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-semibold ${tab === item.id ? "border-primary text-primary" : "border-transparent text-muted"}`}
+          >
+            {t(item.label)}
+          </Link>
+        ))}
+      </div>
+      {tab === "overview" && (
+        <OverviewTab
+          plans={workspace.plans}
+          rooms={workspace.rooms}
+          boq={workspace.boq}
+          jobs={workspace.jobs}
+          calcRunning={workspace.calcRunning}
+          pipelineError={workspace.pipelineError}
+          onRunCalc={() => void workspace.runCalc()}
+          onRetryUpload={() => router.push(routes.project(projectId, "plans"))}
+          onRetryJob={(job) => void workspace.retryJob(job)}
+          onOpenPlans={() => router.push(routes.project(projectId, "plans"))}
+        />
       )}
+      {tab === "plans" && (
+        <PlanTab
+          projectId={projectId}
+          planId={workspace.planId}
+          plans={workspace.plans}
+          files={workspace.files}
+          loading={workspace.loading}
+          uploading={workspace.uploading}
+          jobs={workspace.jobs}
+          onUpload={(files) => void workspace.uploadList(files)}
+          onRetryJob={(job) => void workspace.retryJob(job)}
+          onSelectPlan={(id) => void workspace.selectPlan(id)}
+        />
+      )}
+      {tab === "rooms" && (
+        <RoomsTab
+          rooms={workspace.rooms}
+          elements={workspace.elements}
+          calcRunning={workspace.calcRunning}
+          onSaveRoom={(id, input) => void workspace.saveRoom(id, input)}
+          onRecalculate={() => void workspace.runCalc()}
+        />
+      )}
+      {tab === "elements" && workspace.planId && <PlanViewer projectId={projectId} planId={workspace.planId} />}
+      {tab === "elements" && !workspace.planId && <p className="text-sm text-muted">{t("noElementsYet")}</p>}
+      {tab === "boq" && (
+        <BoqTab
+          response={workspace.boq}
+          rooms={workspace.rooms}
+          loading={workspace.boqLoading}
+          calcRunning={workspace.calcRunning}
+          onRefresh={() => void workspace.loadBoq()}
+          onRecalculate={() => void workspace.runCalc()}
+          onExportPdf={() => void exportPdf()}
+          projectId={projectId}
+        />
+      )}
+      {tab === "reports" && <ExportTab projectId={projectId} boq={workspace.boq?.boq ?? []} />}
     </div>
   );
 }

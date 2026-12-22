@@ -26,6 +26,7 @@ import type {
   ProjectQuery,
   Role,
   Room,
+  RoomUpdateInput,
   UploadInput,
   User,
 } from "@/types/domain";
@@ -76,6 +77,8 @@ function publicJob(job: StoredJob): Job {
 function publicUser(user: MockDatabase["users"][number]): User {
   return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
+
+const uploadedBlobs = new Map<string, { bytes: Uint8Array; mime: string; filename: string }>();
 
 export class MockRepository implements AppRepository {
   constructor(private readonly store: KeyValueStore) {
@@ -417,6 +420,14 @@ export class MockRepository implements AppRepository {
         uploadedAt: stamp,
       };
       this.db.files.push(stored);
+      if (file.blob) {
+        const buffer = await file.blob.arrayBuffer();
+        uploadedBlobs.set(stored.id, {
+          bytes: new Uint8Array(buffer),
+          mime: stored.mime,
+          filename: stored.originalName,
+        });
+      }
       const fail = file.name.toLowerCase().includes("fail");
       const job: StoredJob = {
         id: createId(),
@@ -478,15 +489,42 @@ export class MockRepository implements AppRepository {
     return this.db.rooms.filter((room) => room.planId === planId);
   }
 
-  async updateRoom(projectId: string, planId: string, roomId: string, input: { name: string }) {
+  async updateRoom(projectId: string, planId: string, roomId: string, input: RoomUpdateInput) {
     this.ownProject(projectId);
     const room = this.db.rooms.find((item) => item.id === roomId && item.planId === planId);
     if (!room) throw new RepositoryError("Room not found", 404);
-    if (!input.name.trim()) throw new RepositoryError("Name required", 400);
-    room.name = input.name.trim();
+    if (input.name !== undefined) {
+      if (!input.name.trim()) throw new RepositoryError("Name required", 400);
+      room.name = input.name.trim();
+    }
+    if (input.areaM2 !== undefined) room.areaM2 = input.areaM2;
+    if (input.wallAreaM2 !== undefined) room.wallAreaM2 = input.wallAreaM2;
+    if (input.ceilingAreaM2 !== undefined) room.ceilingAreaM2 = input.ceilingAreaM2;
+    if (input.openingsAreaM2 !== undefined) room.openingsAreaM2 = input.openingsAreaM2;
+    if (input.doorCount !== undefined) room.doorCount = input.doorCount;
+    if (input.windowCount !== undefined) room.windowCount = input.windowCount;
+    if (input.floorNo !== undefined) room.floorNo = input.floorNo;
+    if (input.isBathroom !== undefined) room.isBathroom = input.isBathroom;
+    if (input.isExternal !== undefined) room.isExternal = input.isExternal;
+    if (input.isMamad !== undefined) room.isMamad = input.isMamad;
+    if (input.isKitchen !== undefined) room.isKitchen = input.isKitchen;
+    if (input.isStorage !== undefined) room.isStorage = input.isStorage;
+    if (input.isHall !== undefined) room.isHall = input.isHall;
+    room.dimensions = {
+      ...(room.dimensions ?? {}),
+      wall_area_m2: room.wallAreaM2,
+      ceiling_area_m2: room.ceilingAreaM2,
+      openings_area_m2: room.openingsAreaM2,
+      door_count: room.doorCount,
+      window_count: room.windowCount,
+      is_bathroom: room.isBathroom,
+      is_external: room.isExternal,
+    };
     for (const line of this.db.breakdown) {
       if (line.projectId === projectId && line.roomId === roomId) line.roomName = room.name;
     }
+    const project = this.ownProject(projectId);
+    project.updatedAt = nowIso();
     this.save();
     return room;
   }
@@ -635,8 +673,12 @@ export class MockRepository implements AppRepository {
     if (!file?.path || file.path.includes("..") || file.path.includes("\0")) {
       throw new RepositoryError("File not found", 404);
     }
+    const stored = uploadedBlobs.get(fileId);
+    if (stored) {
+      return { bytes: stored.bytes, filename: stored.filename, mime: stored.mime };
+    }
     const text = `Kammut test mode\n${file.originalName}\nThese bytes are not an AI reading of the uploaded plan.\n`;
-    return { bytes: new TextEncoder().encode(text), filename: `${file.originalName}.notice.txt` };
+    return { bytes: new TextEncoder().encode(text), filename: `${file.originalName}.notice.txt`, mime: "text/plain" };
   }
 
   async getSubscription() {

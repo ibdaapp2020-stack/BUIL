@@ -1,99 +1,26 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, FolderOpen } from "lucide-react";
 import { useI18n } from "@/hooks/use-i18n";
 
-export function AppHeader({
-  compact = false,
-  showBack = false,
-  subtitle,
-  meta,
-  onBack,
-  trailing,
-}: {
-  compact?: boolean;
-  showBack?: boolean;
-  subtitle?: string | null;
-  meta?: string | null;
-  onBack?: () => void;
-  trailing?: React.ReactNode;
-}) {
-  const { t, locale } = useI18n();
-  const BackIcon = locale === "he" ? ArrowRight : ArrowLeft;
-  return (
-    <header className="flex items-center gap-1 border-b border-kam-border/50 px-2 py-2">
-      {showBack ? (
-        <button
-          type="button"
-          onClick={onBack}
-          className="grid h-9 w-9 place-items-center rounded-xl text-kam-secondary hover:bg-white/5"
-          aria-label="Back"
-        >
-          <BackIcon size={18} />
-        </button>
-      ) : (
-        <span className="w-1" />
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-lg font-extrabold">
-          <span>{t("brandKammut")}</span> <span className="text-kam-bright">{t("brandAi")}</span>
-        </p>
-        {!compact && subtitle && <p className="truncate text-xs font-semibold text-kam-secondary">{subtitle}</p>}
-        {!compact && meta && <p className="truncate text-[11px] text-kam-muted">{meta}</p>}
-      </div>
-      {trailing}
-    </header>
-  );
-}
-
-export function TabBar({
-  tabs,
-  index,
-  onChange,
-}: {
-  tabs: { label: string; icon: string }[];
-  index: number;
-  onChange: (index: number) => void;
-}) {
-  return (
-    <div className="flex gap-1 overflow-x-auto border-b border-kam-border/40 px-2 py-2">
-      {tabs.map((tab, tabIndex) => {
-        const active = tabIndex === index;
-        return (
-          <button
-            key={tab.label}
-            type="button"
-            onClick={() => onChange(tabIndex)}
-            className={`shrink-0 rounded-full px-3 py-2 text-sm font-bold ${
-              active ? "bg-kam-accent/20 text-kam-bright" : "text-kam-muted hover:bg-white/5"
-            }`}
-          >
-            <span className="me-1">{tab.icon}</span>
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function EmptyState({
-  icon,
   title,
   hint,
   action,
 }: {
-  icon: string;
+  icon?: string;
   title: string;
   hint?: string;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="grid min-h-[50vh] place-items-center px-6 text-center">
-      <div className="max-w-sm space-y-3">
-        <div className="text-5xl">{icon}</div>
+    <div className="grid min-h-[40vh] place-items-center px-6 text-center">
+      <div className="max-w-md space-y-3">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-primary">
+          <FolderOpen size={28} />
+        </div>
         <h2 className="text-lg font-bold">{title}</h2>
-        {hint && <p className="text-sm text-kam-secondary">{hint}</p>}
+        {hint && <p className="text-sm text-muted">{hint}</p>}
         {action}
       </div>
     </div>
@@ -102,10 +29,10 @@ export function EmptyState({
 
 export function ErrorState({ message, action }: { message: string; action?: React.ReactNode }) {
   return (
-    <div className="grid min-h-[50vh] place-items-center px-6 text-center">
+    <div className="grid min-h-[40vh] place-items-center px-6 text-center">
       <div className="max-w-sm space-y-3">
-        <div className="text-4xl">⚠️</div>
-        <p className="font-semibold text-kam-error">{message}</p>
+        <AlertTriangle className="mx-auto text-destructive" />
+        <p className="font-semibold text-destructive">{message}</p>
         {action}
       </div>
     </div>
@@ -115,7 +42,7 @@ export function ErrorState({ message, action }: { message: string; action?: Reac
 export function Spinner() {
   return (
     <div className="grid min-h-[40vh] place-items-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-kam-border border-t-kam-bright" />
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-primary" />
     </div>
   );
 }
@@ -123,5 +50,14 @@ export function Spinner() {
 export function ForwardChevron() {
   const { locale } = useI18n();
   const Icon = locale === "he" ? ChevronLeft : ChevronRight;
-  return <Icon size={18} className="text-kam-muted" />;
+  return <Icon size={18} className="text-muted" />;
+}
+
+export function MockNotice() {
+  const { t } = useI18n();
+  return (
+    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      {t("mockVisionNotice")}
+    </p>
+  );
 }

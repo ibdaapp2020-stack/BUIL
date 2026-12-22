@@ -2,44 +2,54 @@
 
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Table, THead, Td, Th } from "@/components/ui/table";
 import { useI18n } from "@/hooks/use-i18n";
+import { explainBoqItem } from "@/lib/calculations/client/item-explain";
 import { getRepository } from "@/repositories";
 import { toast } from "@/store/toast-store";
-import type { BoqCategory, BoqLine, BoqResponse, SortDir } from "@/types/domain";
-import { boqCategory, boqEmoji, formatQty } from "@/utils/boq";
+import type { BoqCategory, BoqLine, BoqResponse, Room, SortDir } from "@/types/domain";
+import { boqCategory, formatQty } from "@/utils/boq";
 
-const filters: { id: BoqCategory; label: "filterAll" | "filterConcrete" | "filterBlocks" | "filterSteel" | "filterTiles"; icon: string }[] = [
-  { id: "all", label: "filterAll", icon: "📂" },
-  { id: "concrete", label: "filterConcrete", icon: "🏗️" },
-  { id: "blocks", label: "filterBlocks", icon: "🧱" },
-  { id: "steel", label: "filterSteel", icon: "⚙️" },
-  { id: "tiles", label: "filterTiles", icon: "🔳" },
+const filters: { id: BoqCategory; label: "filterAll" | "filterConcrete" | "filterBlocks" | "filterSteel" | "filterTiles" }[] = [
+  { id: "all", label: "filterAll" },
+  { id: "concrete", label: "filterConcrete" },
+  { id: "blocks", label: "filterBlocks" },
+  { id: "steel", label: "filterSteel" },
+  { id: "tiles", label: "filterTiles" },
 ];
 
 export function BoqTab({
   projectId,
   response,
+  rooms,
   loading,
+  calcRunning,
   onRefresh,
+  onRecalculate,
+  onExportPdf,
 }: {
   projectId: string;
   response: BoqResponse | null;
+  rooms: Room[];
   loading: boolean;
+  calcRunning: boolean;
   onRefresh: () => void;
+  onRecalculate: () => void;
+  onExportPdf: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [filter, setFilter] = useState<BoqCategory>("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<"itemNo" | "description" | "quantity">("itemNo");
   const [dir, setDir] = useState<SortDir>("asc");
-  const [open, setOpen] = useState(false);
-  const [showRooms, setShowRooms] = useState(false);
   const [selected, setSelected] = useState<BoqLine | null>(null);
 
   const items = useMemo(() => {
     const rows = (response?.boq ?? []).filter((line) => {
       if (filter !== "all" && boqCategory(line.description) !== filter) return false;
-      if (search && !line.description.toLowerCase().includes(search.toLowerCase())) return false;
+      if (search && !`${line.itemKey} ${line.description}`.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
     const factor = dir === "desc" ? -1 : 1;
@@ -51,15 +61,19 @@ export function BoqTab({
     });
   }, [dir, filter, response?.boq, search, sort]);
 
-  const byRoom = useMemo(() => {
-    const map = new Map<string, BoqResponse["breakdown"]>();
-    for (const line of response?.breakdown ?? []) {
-      const list = map.get(line.roomName) ?? [];
+  const grouped = useMemo(() => {
+    const map = new Map<string, BoqLine[]>();
+    for (const line of items) {
+      const category = boqCategory(line.description);
+      const list = map.get(category) ?? [];
       list.push(line);
-      map.set(line.roomName, list);
+      map.set(category, list);
     }
     return [...map.entries()];
-  }, [response?.breakdown]);
+  }, [items]);
+
+  const grandTotal = items.reduce((sum, line) => sum + (line.total ?? 0), 0);
+  const priced = items.some((line) => line.unitPrice != null);
 
   async function savePrice(line: BoqLine, raw: string) {
     if (raw.trim() === "") return;
@@ -73,27 +87,34 @@ export function BoqTab({
     }
   }
 
+  const explanation = selected
+    ? explainBoqItem(selected, rooms, response?.breakdown ?? [], undefined, locale)
+    : null;
+
   return (
-    <div className="flex min-h-[60vh] flex-col">
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onRecalculate} disabled={calcRunning}>{t("recalculate")}</Button>
+        <Button variant="outline" onClick={onExportPdf}>{t("exportPdfShort")}</Button>
+        <Button variant="outline" onClick={onRefresh}>{t("tryAgain")}</Button>
+      </div>
       {response && response.roomCount > 0 && (
-        <div className="mx-4 mt-3 rounded-xl border border-kam-accent/35 bg-kam-accent/10 px-3 py-2 text-xs text-kam-secondary">
-          🧮 {t("boqBasedOnRooms", { count: response.roomCount })}
-        </div>
+        <p className="text-sm text-muted">{t("boqBasedOnRooms", { count: response.roomCount })}</p>
       )}
-      <div className="flex gap-2 overflow-x-auto px-4 py-2">
+      <div className="flex flex-wrap gap-2">
         {filters.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setFilter(item.id)}
-            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${filter === item.id ? "border-kam-accent bg-kam-accent/20 text-kam-bright" : "border-kam-border bg-kam-card"}`}
+            className={`rounded-full border px-3 py-1 text-xs font-bold ${filter === item.id ? "border-primary bg-blue-50 text-primary" : "border-border bg-white"}`}
           >
-            {item.icon} {t(item.label)}
+            {t(item.label)}
           </button>
         ))}
       </div>
-      <div className="grid gap-2 px-4 sm:grid-cols-[1fr_auto_auto]">
-        <input className="field" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("colDescription")} aria-label={t("colDescription")} />
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+        <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("colDescription")} aria-label={t("colDescription")} />
         <select className="field" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
           <option value="itemNo">{t("colNo")}</option>
           <option value="description">{t("colDescription")}</option>
@@ -104,83 +125,92 @@ export function BoqTab({
           <option value="desc">↓</option>
         </select>
       </div>
-      <div className="grid grid-cols-[1fr_4rem_2.5rem_3rem] px-4 py-1 text-[11px] font-semibold text-kam-muted">
-        <span>{t("colDescription")}</span>
-        <span className="text-center">{t("colQuantity")}</span>
-        <span className="text-center">{t("colUnit")}</span>
-        <span className="text-end">{t("colAccuracy")}</span>
-      </div>
-      <div className="flex-1 px-4 pb-6">
-        {loading ? (
-          <div className="grid place-items-center py-10"><div className="h-7 w-7 animate-spin rounded-full border-2 border-kam-border border-t-kam-bright" /></div>
-        ) : items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-kam-secondary">{t("boqEmpty")}</p>
-        ) : (
-          <div className="space-y-2">
-            <div className="flex justify-end">
-              <button type="button" className="text-xs font-bold text-kam-bright" onClick={() => setOpen((value) => !value)}>
-                {t("colPrice")}
-              </button>
-            </div>
-            {items.map((line) => {
-              const score = line.accuracy.score;
-              const color = score >= 85 ? "#34d399" : score >= 70 ? "#4a9eff" : "#fbbf24";
-              return (
-                <div key={line.id} className={`rounded-xl border bg-kam-card ${score < 70 ? "border-kam-warning/60" : "border-kam-border"}`}>
-                  <button type="button" onClick={() => setSelected(line)} className="grid w-full grid-cols-[1fr_4rem_2.5rem_3rem] items-center px-3 py-3 text-start">
-                    <span className="text-sm font-semibold">{boqEmoji(line.description)} {line.description}</span>
-                    <span className="text-center text-base font-extrabold text-kam-bright">{formatQty(line.quantity)}</span>
-                    <span className="text-center text-xs text-kam-muted">{line.unit}</span>
-                    <span className="text-end text-xs font-bold" style={{ color }}>{score}%</span>
-                  </button>
-                  {open && (
-                    <label className="flex items-center gap-2 px-3 pb-3 text-xs text-kam-muted">
-                      {t("colPrice")}
-                      <input
-                        className="field w-28 py-1"
-                        defaultValue={line.unitPrice ?? ""}
-                        inputMode="decimal"
-                        onBlur={(event) => void savePrice(line, event.target.value)}
-                      />
-                      <span>{t("colTotal")}: {line.total ?? "—"}</span>
-                    </label>
-                  )}
-                </div>
-              );
-            })}
-            {byRoom.length > 0 && (
-              <div>
-                <button type="button" onClick={() => setShowRooms((value) => !value)} className="flex w-full items-center justify-between rounded-xl border border-kam-border bg-kam-elevated px-3 py-3 text-sm font-bold">
-                  {t("boqRoomBreakdown")}
-                  <span>{showRooms ? "▴" : "▾"}</span>
-                </button>
-                {showRooms && byRoom.map(([room, lines]) => (
-                  <div key={room} className="mt-2 rounded-xl border border-kam-border bg-kam-card p-3">
-                    <p className="mb-2 text-sm font-extrabold text-kam-bright">🏠 {room}</p>
-                    {lines.map((line, index) => (
-                      <div key={`${line.itemKey}-${index}`} className="flex justify-between gap-2 py-0.5 text-xs">
-                        <span>{line.description}</span>
-                        <span className="font-semibold">{formatQty(line.quantity)} {line.unit}</span>
-                      </div>
+      {loading ? (
+        <div className="grid place-items-center py-10"><div className="h-7 w-7 animate-spin rounded-full border-2 border-border border-t-primary" /></div>
+      ) : items.length === 0 ? (
+        <p className="py-10 text-center text-sm text-muted">{t("boqEmpty")}</p>
+      ) : (
+        grouped.map(([category, lines]) => {
+          const subtotal = lines.reduce((sum, line) => sum + (line.total ?? 0), 0);
+          return (
+            <Card key={category}>
+              <CardHeader>
+                <CardTitle>{categoryLabel(category, t)}</CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <Table>
+                  <THead>
+                    <tr>
+                      <Th>{t("category")}</Th>
+                      <Th>{t("itemCode")}</Th>
+                      <Th>{t("colDescription")}</Th>
+                      <Th>{t("colUnit")}</Th>
+                      <Th>{t("colQuantity")}</Th>
+                      <Th>{t("unitPrice")}</Th>
+                      <Th>{t("colTotal")}</Th>
+                      <Th>{t("calcDetail")}</Th>
+                    </tr>
+                  </THead>
+                  <tbody>
+                    {lines.map((line) => (
+                      <tr key={line.id} className="boq-row" data-item={line.itemKey}>
+                        <Td>{categoryLabel(boqCategory(line.description), t)}</Td>
+                        <Td className="font-mono text-xs">{line.itemKey}</Td>
+                        <Td className="font-semibold">{line.description}</Td>
+                        <Td>{line.unit}</Td>
+                        <Td className="font-bold text-primary" data-qty={line.itemKey}>{formatQty(line.quantity)}</Td>
+                        <Td>
+                          <input
+                            className="field w-24 py-1"
+                            defaultValue={line.unitPrice ?? ""}
+                            inputMode="decimal"
+                            aria-label={`${t("colPrice")} ${line.description}`}
+                            onBlur={(event) => void savePrice(line, event.target.value)}
+                          />
+                        </Td>
+                        <Td>{line.total ?? "—"}</Td>
+                        <Td>
+                          <Button size="sm" variant="outline" onClick={() => setSelected(line)}>{t("calcDetail")}</Button>
+                        </Td>
+                      </tr>
                     ))}
-                  </div>
-                ))}
-              </div>
-            )}
-            <Button variant="outline" onClick={onRefresh}>{t("tryAgain")}</Button>
-          </div>
-        )}
-      </div>
-      {selected && (
-        <div className="fixed inset-0 z-50 grid items-end bg-black/50 sm:place-items-center" onClick={() => setSelected(null)}>
-          <div className="max-h-[80vh] w-full overflow-auto rounded-t-3xl border border-kam-border bg-kam-elevated p-5 sm:max-w-lg sm:rounded-3xl" onClick={(event) => event.stopPropagation()} role="dialog">
-            <p className="text-lg font-extrabold">{boqEmoji(selected.description)} {selected.description}</p>
-            <p className="mt-1 font-bold text-kam-bright">{t("boqItemAccuracyTitle", { score: selected.accuracy.score })}</p>
-            <p className="mt-4 text-sm font-bold">{t("boqItemAccuracyWhy")}</p>
-            <ul className="mt-2 space-y-2 text-sm text-kam-secondary">
-              {selected.accuracy.reasons.length === 0 ? (
-                <li>{selected.accuracy.score >= 85 ? t("boqAccuracyHigh") : selected.accuracy.score >= 70 ? t("boqAccuracyMedium") : t("boqAccuracyLow")}</li>
-              ) : selected.accuracy.reasons.map((reason) => <li key={reason.code}>{reason.message}</li>)}
+                  </tbody>
+                </Table>
+                <p className="border-t border-border px-4 py-3 text-sm font-semibold">
+                  {t("subtotal")}: {priced ? subtotal : t("noPrice")}
+                </p>
+              </CardContent>
+            </Card>
+          );
+        })
+      )}
+      {items.length > 0 && (
+        <Card className="p-4">
+          <p className="text-lg font-bold">{t("grandTotal")}: {priced ? grandTotal : t("noPrice")}</p>
+        </Card>
+      )}
+      {selected && explanation && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={() => setSelected(null)}>
+          <div className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-white p-5" onClick={(event) => event.stopPropagation()} role="dialog">
+            <p className="text-lg font-bold">{selected.description}</p>
+            <p className="mt-1 text-sm text-muted">{t("itemCode")}: {selected.itemKey}</p>
+            <p className="mt-4 text-sm font-bold">{t("formulaUsed")}</p>
+            <p className="text-sm">{explanation.formula}</p>
+            <p className="mt-4 text-sm font-bold">{t("inputData")}</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {explanation.inputs.map((row) => (
+                <li key={row.label}>{row.label}: {row.value}</li>
+              ))}
+            </ul>
+            <p className="mt-4 text-sm font-bold">{t("boqRoomBreakdown")}</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {explanation.rooms.map((row, index) => (
+                <li key={`${row.roomId}-${index}`}>{row.roomName}: {formatQty(row.quantity)} {row.unit}</li>
+              ))}
+            </ul>
+            <p className="mt-4 text-sm font-bold">{t("boqItemAccuracyTitle", { score: selected.accuracy.score })}</p>
+            <ul className="mt-2 space-y-1 text-sm text-muted">
+              {selected.accuracy.reasons.map((reason) => <li key={reason.code}>{reason.message}</li>)}
             </ul>
             <Button className="mt-4 w-full" onClick={() => setSelected(null)}>{t("boqItemAccuracyClose")}</Button>
           </div>
@@ -188,4 +218,12 @@ export function BoqTab({
       )}
     </div>
   );
+}
+
+function categoryLabel(category: string, t: (key: "filterConcrete" | "filterBlocks" | "filterSteel" | "filterTiles" | "filterOther") => string) {
+  if (category === "concrete") return t("filterConcrete");
+  if (category === "blocks") return t("filterBlocks");
+  if (category === "steel") return t("filterSteel");
+  if (category === "tiles") return t("filterTiles");
+  return t("filterOther");
 }

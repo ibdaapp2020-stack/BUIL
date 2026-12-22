@@ -9,7 +9,7 @@ import { getRepository } from "@/repositories";
 import { RepositoryError } from "@/repositories/repository";
 import { useDialogStore } from "@/store/dialog-store";
 import { toast } from "@/store/toast-store";
-import type { BoqResponse, FileJobState, Plan, Project, Room } from "@/types/domain";
+import type { BoqResponse, FileJobState, Plan, PlanElement, PlanFile, Project, Room, RoomUpdateInput } from "@/types/domain";
 import { humanizeJobError, isTerminalPhase, phaseFromJobStatus, type JobErrorCopy } from "@/utils/jobs";
 
 function messageOf(error: unknown): string {
@@ -35,6 +35,8 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [planId, setPlanId] = useState<string | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [files, setFiles] = useState<PlanFile[]>([]);
+  const [elements, setElements] = useState<PlanElement[]>([]);
   const [boq, setBoq] = useState<BoqResponse | null>(null);
   const [jobs, setJobs] = useState<FileJobState[]>([]);
   const [tab, setTab] = useState(initialTab);
@@ -81,8 +83,10 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
       const nextPlan = latestPlanId(data.plans);
       setProject(data.project);
       setPlans(data.plans);
+      setFiles(data.files);
       setPlanId(nextPlan);
       setRooms(nextPlan ? await getRepository().listRooms(projectId, nextPlan) : []);
+      setElements(nextPlan ? await getRepository().listElements(projectId, nextPlan) : []);
       setError(null);
       await loadBoq();
     } catch (err) {
@@ -208,7 +212,6 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     setJobs(batch.map((file) => ({ fileName: file.name, phase: "picking", progress: 0 })));
     setUploading(true);
     setPipelineError(null);
-    setTab(1);
     wasActive.current = true;
     try {
       await getRepository().uploadFiles(
@@ -256,7 +259,6 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     );
     setPipelineError(null);
     setUploading(true);
-    setTab(1);
     wasActive.current = true;
     toast.info(t("retryingFile"));
     try {
@@ -293,7 +295,6 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
         throw new RepositoryError(err === "CALC_FAILED" || !err ? t("calcFailed") : err);
       }
       await loadBoq();
-      setTab(2);
       toast.success(t("calcComplete"));
     } catch (err) {
       const text = messageOf(err);
@@ -308,6 +309,7 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     setPlanId(id);
     try {
       setRooms(await getRepository().listRooms(projectId, id));
+      setElements(await getRepository().listElements(projectId, id));
     } catch (err) {
       toast.error(messageOf(err));
     }
@@ -333,12 +335,54 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     }
   }
 
+  async function saveRoom(roomId: string, input: RoomUpdateInput) {
+    if (!planId) return;
+    try {
+      await getRepository().updateRoom(projectId, planId, roomId, input);
+      setRooms(await getRepository().listRooms(projectId, planId));
+      toast.success(t("roomSaved"));
+    } catch (err) {
+      toast.error(messageOf(err));
+    }
+  }
+
+  async function promptEditProject() {
+    const title = await prompt({
+      title: t("editProject"),
+      label: t("projectName"),
+      initialValue: project?.title ?? "",
+      confirmLabel: t("save"),
+      cancelLabel: t("cancel"),
+    });
+    if (!title) return;
+    const address = await prompt({
+      title: t("projectAddress"),
+      label: t("projectAddress"),
+      initialValue: project?.address ?? "",
+      confirmLabel: t("save"),
+      cancelLabel: t("cancel"),
+    });
+    await editProject({ title, address: address ?? "" });
+  }
+
+  async function editProject(input: { title: string; address?: string }) {
+    try {
+      const data = await getRepository().updateProject(projectId, input);
+      setProject(data.project);
+      toast.success(t("projectRenamed"));
+    } catch (err) {
+      toast.error(messageOf(err));
+    }
+  }
+
   return {
     project,
     plans,
     planId,
     selectPlan,
     rooms,
+    files,
+    elements,
     boq,
     jobs,
     tab,
@@ -352,10 +396,13 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     load,
     loadBoq,
     renameProject,
+    promptEditProject,
     deleteProject,
     uploadList,
     retryJob,
     runCalc,
     renameRoom,
+    saveRoom,
+    editProject,
   };
 }

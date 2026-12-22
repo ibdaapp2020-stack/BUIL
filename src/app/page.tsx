@@ -1,7 +1,7 @@
 "use client";
 
-import { LoginScreen } from "@/features/auth/screens/login-screen";
+import { LoginPage } from "@/features/pages/login-page";
 
 export default function HomePage() {
-  return <LoginScreen />;
+  return <LoginPage />;
 }

@@ -45,10 +45,14 @@ describe("mock repository CRUD", () => {
     const elements = await data.listElements(DEMO_PROJECT_ID, "44444444-4444-4444-8444-444444444444");
     expect(elements.find((element) => element.id === "el-column")?.status).toBe("confirm");
 
+    const before = await data.getBoq(DEMO_PROJECT_ID, { lang: "he" });
+    const beforeQty = before.boq.find((line) => line.itemKey === "concrete_columns")?.quantity;
     const started = await data.runCalc(DEMO_PROJECT_ID);
     data.completePendingJobs();
     const job = await data.getJob(started.jobId);
     expect(job.status).toBe("done");
+    const afterEdit = await data.getBoq(DEMO_PROJECT_ID, { lang: "he" });
+    expect(afterEdit.boq.find((line) => line.itemKey === "concrete_columns")?.quantity).not.toBe(beforeQty);
     const boq = await data.getBoq(DEMO_PROJECT_ID, { lang: "he", category: "concrete", sort: "quantity", dir: "desc" });
     expect(boq.boq.length).toBeGreaterThan(0);
     expect(boq.boq.every((line) => line.description.includes("בטון"))).toBe(true);

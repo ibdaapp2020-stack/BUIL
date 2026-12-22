@@ -43,7 +43,7 @@ export interface AppRepository {
   getJobs(ids: string[]): Promise<Job[]>;
 
   listRooms(projectId: string, planId: string): Promise<Room[]>;
-  updateRoom(projectId: string, planId: string, roomId: string, input: { name: string }): Promise<Room>;
+  updateRoom(projectId: string, planId: string, roomId: string, input: import("@/types/domain").RoomUpdateInput): Promise<Room>;
   listElements(projectId: string, planId: string): Promise<PlanElement[]>;
   confirmElement(
     projectId: string,

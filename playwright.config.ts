@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  testDir: "./e2e",
+  testDir: "./tests/e2e",
   testIgnore: "local-database.spec.ts",
   timeout: 90_000,
   expect: { timeout: 15_000 },

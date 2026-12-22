@@ -1,31 +1,54 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-kam-bg: #0a1128;
-  --color-kam-surface: #0d1726;
-  --color-kam-elevated: #112240;
-  --color-kam-card: #131f38;
-  --color-kam-border: #1e3a5f;
-  --color-kam-accent: #007aff;
-  --color-kam-bright: #4a9eff;
-  --color-kam-text: #f1f5f9;
-  --color-kam-secondary: #cbd5e1;
-  --color-kam-muted: #94a3b8;
-  --color-kam-success: #34d399;
-  --color-kam-warning: #fbbf24;
-  --color-kam-error: #f87171;
-  --color-kam-green: #2ecc71;
-  --color-kam-green-dark: #27ae60;
-  --color-kam-purple: #a78bfa;
-  --color-kam-cyan: #22d3ee;
-  --font-sans: "Segoe UI", "Arial Hebrew", Arial, Helvetica, sans-serif;
+  --color-background: #f4f6f8;
+  --color-foreground: #0f172a;
+  --color-card: #ffffff;
+  --color-muted: #64748b;
+  --color-muted-foreground: #64748b;
+  --color-border: #e2e8f0;
+  --color-primary: #2563eb;
+  --color-primary-foreground: #ffffff;
+  --color-sidebar: #0b1f3a;
+  --color-sidebar-foreground: #e8eef7;
+  --color-sidebar-muted: #93a4bd;
+  --color-success: #059669;
+  --color-warning: #d97706;
+  --color-destructive: #dc2626;
+  --color-kam-bg: #f4f6f8;
+  --color-kam-surface: #ffffff;
+  --color-kam-elevated: #ffffff;
+  --color-kam-card: #ffffff;
+  --color-kam-border: #e2e8f0;
+  --color-kam-accent: #2563eb;
+  --color-kam-bright: #2563eb;
+  --color-kam-text: #0f172a;
+  --color-kam-secondary: #334155;
+  --color-kam-muted: #64748b;
+  --color-kam-success: #059669;
+  --color-kam-warning: #d97706;
+  --color-kam-error: #dc2626;
+  --color-kam-green: #059669;
+  --color-kam-green-dark: #047857;
+  --color-kam-purple: #7c3aed;
+  --color-kam-cyan: #0891b2;
+  --font-sans: var(--font-heebo), "Heebo", "Segoe UI", Arial, sans-serif;
+  --radius-lg: 0.75rem;
 }
 
 html,
 body {
-  background: var(--color-kam-bg);
-  color: var(--color-kam-text);
+  background: var(--color-background);
+  color: var(--color-foreground);
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 1023px) {
+  html {
+    scroll-padding-bottom: 6rem;
+  }
 }
 
 body {
@@ -40,19 +63,20 @@ textarea {
 }
 
 * {
-  scrollbar-color: #1e3a5f transparent;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .field {
   width: 100%;
-  border-radius: 14px;
-  border: 1px solid #1e3a5f;
-  background: #112240;
-  color: #f1f5f9;
-  padding: 0.75rem;
+  border-radius: 0.6rem;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 0.65rem 0.75rem;
   outline: none;
 }
 
 .field:focus {
-  border-color: #007aff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 0.15);
 }

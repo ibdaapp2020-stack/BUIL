@@ -3,5 +3,5 @@
 import { ProjectRoute } from "@/features/projects/screens/project-route";
 
 export default function ProjectPage() {
-  return <ProjectRoute initialTab={0} />;
+  return <ProjectRoute tab="overview" />;
 }

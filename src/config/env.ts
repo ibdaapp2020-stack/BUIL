@@ -1,13 +1,19 @@
 export const MAX_UPLOAD_FILES = 16;
 export const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "dwg"] as const;
 
-export type DataMode = "mock" | "local" | "live";
+export type DataMode = "mock" | "local" | "live" | "firebase";
 
 const requested = process.env.NEXT_PUBLIC_DATA_SOURCE ?? "mock";
 
 /** `api` remains the explicit remote alias. Scripts never set it. */
 export const DATA_MODE: DataMode =
-  requested === "local" ? "local" : requested === "live" || requested === "api" ? "live" : "mock";
+  requested === "local"
+    ? "local"
+    : requested === "live" || requested === "api"
+      ? "live"
+      : requested === "firebase"
+        ? "firebase"
+        : "mock";
 
 function localApiBase(): string {
   const configured = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
@@ -22,7 +28,7 @@ function localApiBase(): string {
 export const API_BASE_URL =
   DATA_MODE === "local" ? localApiBase() : DATA_MODE === "live" ? (process.env.NEXT_PUBLIC_API_BASE_URL ?? "") : "";
 
-export const DATA_SOURCE = DATA_MODE === "mock" ? "mock" : "api";
+export const DATA_SOURCE = DATA_MODE === "mock" || DATA_MODE === "firebase" ? "mock" : "api";
 
 export function fileExtension(name: string): string {
   const parts = name.toLowerCase().split(".");

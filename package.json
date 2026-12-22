@@ -40,6 +40,7 @@
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.38.3",
     "exceljs": "^4.4.0",
+    "firebase": "^13.5.1",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.2",
     "lucide-react": "^1.91.0",

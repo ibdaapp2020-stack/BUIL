@@ -3,6 +3,7 @@
 import { Card } from "@/components/ui/card";
 import { routes } from "@/config/routes";
 import { useSettings } from "@/hooks/use-settings";
+import { firebaseProjectId } from "@/lib/firebase/client";
 import type { Lang } from "@/types/domain";
 
 export function SettingsScreen() {
@@ -44,7 +45,14 @@ export function SettingsScreen() {
           {settings.t("logout")}
         </button>
         <div className="px-4 py-4 text-xs text-muted">
-          {settings.mode === "mock" ? "Mock data" : settings.mode === "local" ? "Local test" : "Live"} · {settings.t("beta")}
+          {settings.mode === "mock"
+            ? "Mock data"
+            : settings.mode === "local"
+              ? "Local test"
+              : settings.mode === "firebase"
+                ? `Firebase · ${firebaseProjectId() || "connected"}`
+                : "Live"}{" "}
+          · {settings.t("beta")}
         </div>
       </Card>
     </div>

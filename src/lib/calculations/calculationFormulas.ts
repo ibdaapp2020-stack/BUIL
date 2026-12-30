@@ -12,6 +12,7 @@ export {
   calcConcreteSlab,
   calcExcavation,
   calcFloorTiles,
+  calcGypsumBoards,
   calcPaint,
   calcPlaster,
   calcSteelBeams,

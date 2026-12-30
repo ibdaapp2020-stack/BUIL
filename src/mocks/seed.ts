@@ -53,6 +53,25 @@ export interface StoredJob {
   failCode: string | null;
   applied: boolean;
   fileName: string | null;
+  analysisReady?: boolean;
+  analysis?: {
+    kind: string;
+    ceilingHeightM: number;
+    notes: string[];
+    rooms: Array<{
+      name: string;
+      floor: number;
+      areaM2: number;
+      lengthM?: number;
+      widthM?: number;
+      wallAreaM2: number;
+      ceilingAreaM2: number;
+      ceilingHeightM: number;
+      bbox: [number, number, number, number];
+      roomType: string;
+      confidenceScore: number;
+    }>;
+  } | null;
 }
 
 export interface StoredRule {

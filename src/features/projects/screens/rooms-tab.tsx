@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FloorPlanCanvas } from "@/components/shared/floor-plan-canvas";
+import { routes } from "@/config/routes";
 import { MockNotice } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,12 +16,14 @@ import { formatQty } from "@/utils/boq";
 import { extractBbox } from "@/utils/floor-plan";
 
 export function RoomsTab({
+  projectId,
   rooms,
   elements,
   onSaveRoom,
   onRecalculate,
   calcRunning,
 }: {
+  projectId: string;
   rooms: Room[];
   elements: PlanElement[];
   onSaveRoom: (roomId: string, input: RoomUpdateInput) => void;
@@ -56,7 +60,12 @@ export function RoomsTab({
   return (
     <div className="space-y-4">
       {repositoryMode() !== "live" && <MockNotice />}
-      <p className="rounded-lg border border-border bg-slate-50 px-3 py-2 text-sm text-muted">{t("canvasSchematic")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="rounded-lg border border-border bg-slate-50 px-3 py-2 text-sm text-muted">{t("canvasSchematic")}</p>
+        <Button asChild variant="outline">
+          <Link href={routes.project(projectId, "model")}>{t("openModel3d")}</Link>
+        </Button>
+      </div>
       <div className="grid min-w-0 gap-4 xl:grid-cols-[240px_1fr]">
         <Card>
           <CardHeader>

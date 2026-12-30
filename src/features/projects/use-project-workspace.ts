@@ -9,6 +9,7 @@ import { getRepository } from "@/repositories";
 import { RepositoryError } from "@/repositories/repository";
 import { useDialogStore } from "@/store/dialog-store";
 import { toast } from "@/store/toast-store";
+import { modelPlanId } from "@/lib/model3d/house-model";
 import type { BoqResponse, FileJobState, Plan, PlanElement, PlanFile, Project, Room, RoomUpdateInput } from "@/types/domain";
 import { humanizeJobError, isTerminalPhase, phaseFromJobStatus, type JobErrorCopy } from "@/utils/jobs";
 
@@ -35,6 +36,7 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [planId, setPlanId] = useState<string | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [modelRooms, setModelRooms] = useState<Room[]>([]);
   const [files, setFiles] = useState<PlanFile[]>([]);
   const [elements, setElements] = useState<PlanElement[]>([]);
   const [boq, setBoq] = useState<BoqResponse | null>(null);
@@ -81,11 +83,18 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     try {
       const data = await getRepository().getProject(projectId);
       const nextPlan = latestPlanId(data.plans);
+      const nextModelPlan = modelPlanId(data.plans);
       setProject(data.project);
       setPlans(data.plans);
       setFiles(data.files);
       setPlanId(nextPlan);
-      setRooms(nextPlan ? await getRepository().listRooms(projectId, nextPlan) : []);
+      const latestRooms = nextPlan ? await getRepository().listRooms(projectId, nextPlan) : [];
+      setRooms(latestRooms);
+      setModelRooms(
+        nextModelPlan && nextModelPlan !== nextPlan
+          ? await getRepository().listRooms(projectId, nextModelPlan)
+          : latestRooms,
+      );
       setElements(nextPlan ? await getRepository().listElements(projectId, nextPlan) : []);
       setError(null);
       await loadBoq();
@@ -381,6 +390,7 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     planId,
     selectPlan,
     rooms,
+    modelRooms,
     files,
     elements,
     boq,

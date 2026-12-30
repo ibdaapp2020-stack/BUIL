@@ -142,6 +142,24 @@ export function buildItemAccuracy(itemKey: string | null, ctx: ItemAccuracyConte
       ],
     };
   }
+  if (key.includes('gypsum')) {
+    return {
+      score: 86,
+      level: 'high',
+      source: 'formula',
+      reasons: [
+        {
+          code: 'gypsum_boards',
+          severity: 'info',
+          message: msg(
+            ctx.lang,
+            'לוחות גבס מחושבים משטח התקרה או הקירות לפי לוח 120×260 ס"מ, כולל 10% פחת.',
+            'Gypsum boards are counted from ceiling or wall area using a 120×260 cm board, including 10% waste.'
+          ),
+        },
+      ],
+    };
+  }
   if (key.includes('paint') || key.includes('plaster')) {
     return {
       score: 83,

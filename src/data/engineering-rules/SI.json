@@ -16,6 +16,7 @@
     "tiles": 0.07,
     "paint": 0.10,
     "plaster": 0.07,
+    "gypsum": 0.10,
     "waterproof": 0.10,
     "contingency": 0.06
   },

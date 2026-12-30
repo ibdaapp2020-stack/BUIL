@@ -85,6 +85,14 @@ function formulaText(itemKey: string, rules: EngineeringRules, he: boolean): str
       return he
         ? `(שטח קירות / 5) × (1 + ${rules.waste.plaster})`
         : `(wall area / 5) × (1 + ${rules.waste.plaster})`;
+    case "gypsum_ceiling":
+      return he
+        ? `ceil((שטח תקרה / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · לוח 120×260 ס"מ`
+        : `ceil((ceiling area / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · 120×260 cm board`;
+    case "gypsum_walls":
+      return he
+        ? `ceil((שטח קירות נטו / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · לוח 120×260 ס"מ`
+        : `ceil((net wall area / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · 120×260 cm board`;
     case "waterproofing":
       return he
         ? `(שטח גג + קירות חוץ) × (1 + ${rules.waste.waterproof})`

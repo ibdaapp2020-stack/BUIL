@@ -40,26 +40,41 @@ export function inferRoomFlags(name: string, roomType?: string | null): RoomFlag
   return { isBathroom, isExternal, isMamad, isKitchen, isStorage, isHall };
 }
 
+export function wallAreaFromSize(
+  lengthM: number,
+  widthM: number,
+  ceilingHeightM = CEILING_HEIGHT_M,
+  flags: Pick<RoomFlags, 'isExternal' | 'isMamad'> = { isExternal: false, isMamad: false },
+): number {
+  if (![lengthM, widthM, ceilingHeightM].every((n) => Number.isFinite(n) && n > 0)) return 0;
+  if (flags.isExternal) {
+    const edge = 2 * (lengthM + widthM);
+    return round2(edge * ceilingHeightM * 0.35);
+  }
+  let wallArea = 2 * (lengthM + widthM) * ceilingHeightM * OPENING_DEDUCTION;
+  if (flags.isMamad) wallArea *= 1.15;
+  return round2(wallArea);
+}
+
 /** Estimate net wall area (m²) from floor area when plan does not provide it. */
-export function estimateWallAreaM2(areaM2: number, flags: Pick<RoomFlags, 'isExternal' | 'isMamad'>): number {
+export function estimateWallAreaM2(
+  areaM2: number,
+  flags: Pick<RoomFlags, 'isExternal' | 'isMamad'>,
+  aspectRatio = DEFAULT_ASPECT_RATIO,
+  ceilingHeightM = CEILING_HEIGHT_M,
+): number {
   if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
 
   if (flags.isExternal) {
     // Open balcony: mainly railing edge, not full perimeter walls
     const edge = Math.sqrt(areaM2) * 4;
-    return round2(edge * CEILING_HEIGHT_M * 0.35);
+    return round2(edge * ceilingHeightM * 0.35);
   }
 
-  const w = Math.sqrt(areaM2 * DEFAULT_ASPECT_RATIO);
+  const ratio = Number.isFinite(aspectRatio) && aspectRatio > 0.2 ? aspectRatio : DEFAULT_ASPECT_RATIO;
+  const w = Math.sqrt(areaM2 * ratio);
   const h = areaM2 / w;
-  const perimeter = 2 * (w + h);
-  let wallArea = perimeter * CEILING_HEIGHT_M * OPENING_DEDUCTION;
-
-  if (flags.isMamad) {
-    wallArea *= 1.15; // thicker reinforced walls
-  }
-
-  return round2(wallArea);
+  return wallAreaFromSize(w, h, ceilingHeightM, flags);
 }
 
 export function estimateOpeningsAreaM2(

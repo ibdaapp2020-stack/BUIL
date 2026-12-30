@@ -16,6 +16,7 @@ export interface EngineeringRulesConfig {
     tiles: number;
     paint: number;
     plaster: number;
+    gypsum?: number;
     waterproof: number;
     /** Extra allowance on concrete/steel/openings (typ. 5–7%) so BOQ isn't short */
     contingency: number;
@@ -88,6 +89,11 @@ export interface VisionRoom {
   bbox?: number[];
   confidenceScore?: number;
   roomType?: string;
+  length_m?: number;
+  width_m?: number;
+  wall_area_m2?: number;
+  ceiling_area_m2?: number;
+  ceiling_height_m?: number;
 }
 
 export interface JwtPayload {

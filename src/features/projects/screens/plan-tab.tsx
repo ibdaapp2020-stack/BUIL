@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/hooks/use-i18n";
 import { getRepository, repositoryMode } from "@/repositories";
+import { planKindOf } from "@/lib/trades/work-trades";
 import type { FileJobState, Plan, PlanFile } from "@/types/domain";
 import { humanizeJobError, isTerminalPhase, overallPercent, sessionPercent } from "@/utils/jobs";
 
@@ -134,6 +135,7 @@ export function PlanTab({
                       <p className="font-semibold">{file.originalName}</p>
                       <p className="text-xs text-muted">
                         {file.fileType} · {Math.round(file.size / 1024)} KB · {new Date(file.uploadedAt).toLocaleString()}
+                        {plan ? ` · ${t(planKindLabel(planKindOf(plan, file)))}` : ""}
                       </p>
                     </div>
                     {plan && (
@@ -159,6 +161,18 @@ export function PlanTab({
       {jobs.some((job) => !isTerminalPhase(job.phase)) && <p className="text-sm text-muted">{t("jobProcessing")}</p>}
     </div>
   );
+}
+
+function planKindLabel(kind: ReturnType<typeof planKindOf>): "tradeGypsum" | "tradePaint" | "tradeSteel" | "tradeConcrete" | "tradeBlocks" | "tradeAluminum" | "tradeDoors" | "planArchitectural" | "planUnknown" {
+  if (kind === "gypsum") return "tradeGypsum";
+  if (kind === "paint") return "tradePaint";
+  if (kind === "steel") return "tradeSteel";
+  if (kind === "concrete") return "tradeConcrete";
+  if (kind === "blocks") return "tradeBlocks";
+  if (kind === "aluminum") return "tradeAluminum";
+  if (kind === "doors") return "tradeDoors";
+  if (kind === "architectural") return "planArchitectural";
+  return "planUnknown";
 }
 
 function errorCopy(t: (key: "analysisFailed" | "errVisionJsonParse" | "errVisionTruncated" | "errVisionEmpty" | "errVisionNoResponse" | "errVisionRequestTooLarge" | "errVisionRateLimit" | "errDwgConversion" | "errFileNotFound" | "analysisTimedOut") => string) {

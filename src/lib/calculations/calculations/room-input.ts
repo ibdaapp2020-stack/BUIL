@@ -9,6 +9,7 @@ import {
   estimateWallAreaM2,
   inferRoomFlags,
   openingsAreaFromElements,
+  wallAreaFromSize,
 } from "./room-metrics";
 import { clampRoomDoorCount, dedupeDoors } from "./door-counting";
 
@@ -120,9 +121,20 @@ export function buildRoomInput(room: RoomRow, elements: VisionElementRow[] = [])
   const roomType = typeof dims.room_type === 'string' ? dims.room_type : undefined;
   const flags = inferRoomFlags(room.name, roomType);
 
-  const areaM2 = parseFloat(String(room.areaM2 ?? dims.area_m2 ?? 0)) || 0;
+  const lengthM = parseFloat(String(dims.length_m ?? 0));
+  const widthM = parseFloat(String(dims.width_m ?? 0));
+  const ceilingHeightM = parseFloat(String(dims.ceiling_height_m ?? 0)) || undefined;
+  const measuredArea = lengthM > 0 && widthM > 0 ? lengthM * widthM : 0;
+  const areaM2 = measuredArea > 0 ? measuredArea : parseFloat(String(room.areaM2 ?? dims.area_m2 ?? 0)) || 0;
   const wallFromPlan = parseFloat(String(dims.wall_area_m2 ?? 0));
-  const wallAreaM2 = wallFromPlan > 0 ? wallFromPlan : estimateWallAreaM2(areaM2, flags);
+  const aspect =
+    lengthM > 0 && widthM > 0 ? Math.max(lengthM, widthM) / Math.min(lengthM, widthM) : undefined;
+  const wallAreaM2 =
+    wallFromPlan > 0
+      ? wallFromPlan
+      : lengthM > 0 && widthM > 0
+        ? wallAreaFromSize(lengthM, widthM, ceilingHeightM, flags)
+        : estimateWallAreaM2(areaM2, flags, aspect, ceilingHeightM);
 
   const ceilingFromPlan = parseFloat(String(dims.ceiling_area_m2 ?? 0));
   const ceilingAreaM2 = ceilingFromPlan > 0 ? ceilingFromPlan : flags.isExternal ? 0 : areaM2;
@@ -141,6 +153,7 @@ export function buildRoomInput(room: RoomRow, elements: VisionElementRow[] = [])
     isKitchen: flags.isKitchen,
     isStorage: flags.isStorage,
     isHall: flags.isHall,
+    wallFinish: dims.wall_finish === 'gypsum' ? 'gypsum' : 'plaster',
   };
 
   return applyElementsToRoomInput(base, elements);

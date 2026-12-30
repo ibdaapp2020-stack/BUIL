@@ -169,6 +169,11 @@ export function collectRoomsFromAnalysis(analysis: PlanAnalysisResult): VisionRo
         bbox: room.bbox ?? existing?.bbox,
         confidenceScore: room.confidenceScore ?? existing?.confidenceScore ?? 80,
         roomType: room.roomType ?? existing?.roomType,
+        length_m: room.length_m ?? existing?.length_m,
+        width_m: room.width_m ?? existing?.width_m,
+        wall_area_m2: room.wall_area_m2 ?? existing?.wall_area_m2,
+        ceiling_area_m2: room.ceiling_area_m2 ?? existing?.ceiling_area_m2,
+        ceiling_height_m: room.ceiling_height_m ?? existing?.ceiling_height_m,
       });
     }
   };
@@ -321,8 +326,49 @@ async function callClaude(
 }
 
 export async function analyzePlan(filePath: string, mime: string): Promise<PlanAnalysisResult> {
-  if (config.visionTestMode) {
-    return getTestPlanAnalysis();
+  if (!config.claudeApiKey || config.visionTestMode) {
+    const { analyzeUploadedPlan } = await import("@/lib/plans/analyzeUploadedPlan");
+    const fs = await import("fs/promises");
+    const bytes = await fs.readFile(filePath);
+    const local = await analyzeUploadedPlan(bytes, mime, filePath);
+    if (local.rooms.length === 0) {
+      throw new VisionAnalysisError("VISION_EMPTY", "Plan analysis found no rooms");
+    }
+    return {
+      metadata: {
+        projectTitle: local.kind === "architectural" || local.kind === "unknown" ? "תוכנית אדריכלית" : `תוכנית ${local.kind}`,
+        address: null,
+        titleConfidence: 70,
+      },
+      rooms: local.rooms.map((room) => ({
+        name: room.name,
+        floor: room.floor,
+        area_m2: room.areaM2,
+        bbox: room.bbox,
+        confidenceScore: room.confidenceScore,
+        roomType: room.roomType,
+        length_m: room.lengthM,
+        width_m: room.widthM,
+        wall_area_m2: room.wallAreaM2,
+        ceiling_area_m2: room.ceilingAreaM2,
+        ceiling_height_m: room.ceilingHeightM,
+      })),
+      elements: local.rooms.map((room) => ({
+        type: "room",
+        geometry: { bbox: room.bbox },
+        dimensions: {
+          area_m2: room.areaM2,
+          length_m: room.lengthM,
+          width_m: room.widthM,
+          wall_area_m2: room.wallAreaM2,
+          ceiling_area_m2: room.ceilingAreaM2,
+          ceiling_height_m: room.ceilingHeightM,
+        },
+        confidenceScore: room.confidenceScore,
+        floor: room.floor,
+        roomName: room.name,
+      })),
+    };
   }
 
   const fileBlocks = await prepareVisionContent(filePath, mime);

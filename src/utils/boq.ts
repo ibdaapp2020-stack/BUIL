@@ -13,7 +13,7 @@ export function boqEmoji(description: string): string {
     return "🔳";
   }
   if (d.includes("צבע") || d.includes("paint")) return "🎨";
-  if (d.includes("טיח") || d.includes("plaster") || d.includes("gypsum")) return "🪣";
+  if (d.includes("טיח") || d.includes("plaster") || d.includes("גבס") || d.includes("gypsum")) return "🪣";
   if (d.includes("איטום") || d.includes("waterproof")) return "🛡️";
   if (d.includes("קורה") || d.includes("beam")) return "📐";
   if (d.includes("דלת") || d.includes("door")) return "🚪";

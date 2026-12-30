@@ -16,6 +16,7 @@ export interface EngineeringRulesConfig {
     tiles: number;
     paint: number;
     plaster: number;
+    gypsum?: number;
     waterproof: number;
     contingency: number;
   };
@@ -40,6 +41,7 @@ export interface RoomInput {
   isKitchen?: boolean;
   isStorage?: boolean;
   isHall?: boolean;
+  wallFinish?: "gypsum" | "plaster" | "block";
   doorCount?: number;
   doorCountSource?: "vision" | "estimated" | "reconciled";
   windowCount?: number;

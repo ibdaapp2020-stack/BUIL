@@ -7,6 +7,9 @@ import { RepositoryError, type AppRepository, type UploadHooks } from "@/reposit
 import { boqCategory } from "@/utils/boq";
 import { createId, nowIso } from "@/utils/id";
 import { detectFileType, isAllowedPlanFile, MAX_UPLOAD_FILES } from "@/config/env";
+import { analyzePlanInBrowser } from "@/lib/plans/clientAnalyze";
+import { isFinishPlanKind } from "@/lib/trades/work-trades";
+import { inferRoomFlags } from "@/lib/calculations";
 import {
   createSeed,
   SI_RULES,
@@ -156,11 +159,11 @@ export class MockRepository implements AppRepository {
         }
         continue;
       }
-      if (elapsed < QUEUE_MS + PROCESS_MS) {
+      if (elapsed < QUEUE_MS + PROCESS_MS || (job.type === "vision" && job.fileId && !job.analysisReady && !job.failCode)) {
         const progress = Math.min(95, 10 + Math.round(((elapsed - QUEUE_MS) / PROCESS_MS) * 80));
         if (job.status !== "processing" || job.progress !== progress) {
           job.status = "processing";
-          job.progress = progress;
+          job.progress = Math.min(progress, job.analysisReady ? 95 : 70);
           job.updatedAt = new Date(now).toISOString();
           changed = true;
         }
@@ -185,7 +188,7 @@ export class MockRepository implements AppRepository {
       this.materializeVision(job);
     }
     if (job.type === "calc") {
-      const rooms = this.roomsForLatestPlan(job.projectId);
+      const rooms = this.roomsForTakeoff(job.projectId);
       if (rooms.length === 0) {
         job.status = "failed";
         job.error = "CALC_FAILED";
@@ -209,12 +212,22 @@ export class MockRepository implements AppRepository {
     return this.db.rooms.filter((room) => room.planId === latest.id);
   }
 
+  private roomsForTakeoff(projectId: string): Room[] {
+    const plans = this.db.plans.filter((plan) => plan.projectId === projectId);
+    const architectural = plans.filter((plan) => !isFinishPlanKind(plan.rawMeta?.kind));
+    const sourcePlans = architectural.length > 0 ? architectural : plans;
+    const planIds = new Set(sourcePlans.map((plan) => plan.id));
+    const rooms = this.db.rooms.filter((room) => planIds.has(room.planId));
+    return rooms.length > 0 ? rooms : this.roomsForLatestPlan(projectId);
+  }
+
   private materializeVision(job: StoredJob): void {
     if (job.applied || !job.fileId) return;
     const file = this.db.files.find((item) => item.id === job.fileId);
     const planId = createId();
     const createdAt = nowIso();
     const isDwg = file?.fileType === "dwg";
+    const analyzed = job.analysis?.rooms ?? [];
     this.db.plans.push({
       id: planId,
       projectId: job.projectId,
@@ -222,21 +235,43 @@ export class MockRepository implements AppRepository {
       floorsCount: 1,
       scale: "1:50",
       rawMeta: {
-        source: "mock-vision",
-        note: "Synthetic rooms. Claude vision and DWG conversion run only on the existing backend.",
+        source: analyzed.length > 0 ? "plan-ocr" : "mock-vision",
+        kind: job.analysis?.kind ?? "unknown",
+        notes: job.analysis?.notes ?? [],
         ...(isDwg ? { dwgConversion: "simulated" } : {}),
       },
       createdAt,
     });
-    const rooms = synthesizedRooms(planId);
+    const rooms = analyzed.length > 0 ? roomsFromAnalysis(planId, analyzed) : synthesizedRooms(planId);
     this.db.rooms.push(...rooms);
     this.db.elements.push(...synthesizedElements(planId, rooms[0]?.id ?? null));
     job.applied = true;
   }
 
+  private async runPlanAnalysis(jobId: string, fileId: string): Promise<void> {
+    const job = this.db.jobs.find((item) => item.id === jobId);
+    const stored = uploadedBlobs.get(fileId);
+    if (!job || !stored) {
+      if (job) {
+        job.analysisReady = true;
+        this.save();
+      }
+      return;
+    }
+    try {
+      const analysis = await analyzePlanInBrowser(stored);
+      job.analysis = analysis;
+      job.analysisReady = true;
+    } catch (error) {
+      job.failCode = error instanceof Error ? error.message : "VISION_EMPTY";
+      job.analysisReady = true;
+    }
+    this.save();
+  }
+
   private materializeCalc(projectId: string): void {
     const project = this.db.projects.find((item) => item.id === projectId);
-    const rooms = this.roomsForLatestPlan(projectId);
+    const rooms = this.roomsForTakeoff(projectId);
     const roomIds = new Set(rooms.map((room) => room.id));
     const elements = this.db.elements.filter((element) => element.roomId != null && roomIds.has(element.roomId));
     const takeoff = buildTakeoff(rooms, this.rulesFor(project?.engineeringCode ?? "SI"), elements);
@@ -443,9 +478,12 @@ export class MockRepository implements AppRepository {
         failCode: fail ? "VISION_JSON_PARSE" : null,
         applied: false,
         fileName: file.name,
+        analysisReady: !file.blob,
+        analysis: null,
       };
       this.db.jobs.push(job);
       this.save();
+      if (file.blob && !fail) void this.runPlanAnalysis(job.id, stored.id);
       const result = { jobId: job.id, jobStatus: job.status, file: stored };
       results.push(result);
       hooks?.onFileDone?.(index + 1, files.length, result);
@@ -463,9 +501,12 @@ export class MockRepository implements AppRepository {
     job.error = null;
     job.failCode = null;
     job.applied = false;
+    job.analysisReady = !job.fileId || !uploadedBlobs.has(job.fileId);
+    job.analysis = null;
     job.startedAt = stamp;
     job.updatedAt = stamp;
     this.save();
+    if (job.fileId && uploadedBlobs.has(job.fileId)) void this.runPlanAnalysis(job.id, job.fileId);
     return { jobId: job.id, jobStatus: job.status };
   }
 
@@ -586,7 +627,7 @@ export class MockRepository implements AppRepository {
     this.ownProject(projectId);
     const lang = query.lang;
     const elements = this.elementsForProject(projectId);
-    const rooms = this.roomsForLatestPlan(projectId);
+    const rooms = this.roomsForTakeoff(projectId);
     const ctx = accuracyContext(lang, elements, rooms);
     let lines: BoqLine[] = this.db.boq
       .filter((item) => item.projectId === projectId)
@@ -790,6 +831,40 @@ function accuracyContext(lang: Lang, elements: PlanElement[], rooms: Room[]): It
     window: windows,
     column: columns,
   };
+}
+
+function roomsFromAnalysis(
+  planId: string,
+  rooms: NonNullable<StoredJob["analysis"]>["rooms"],
+): Room[] {
+  return rooms.map((room) => {
+    const flags = inferRoomFlags(room.name, room.roomType);
+    return {
+      id: createId(),
+      planId,
+      floorNo: room.floor,
+      name: room.name,
+      areaM2: room.areaM2,
+      wallAreaM2: room.wallAreaM2,
+      ceilingAreaM2: room.ceilingAreaM2,
+      bbox: room.bbox,
+      dimensions: {
+        room_type: room.roomType,
+        area_m2: room.areaM2,
+        length_m: room.lengthM,
+        width_m: room.widthM,
+        wall_area_m2: room.wallAreaM2,
+        ceiling_area_m2: room.ceilingAreaM2,
+        ceiling_height_m: room.ceilingHeightM,
+      },
+      isBathroom: flags.isBathroom,
+      isExternal: flags.isExternal,
+      isMamad: flags.isMamad,
+      isKitchen: flags.isKitchen,
+      isStorage: flags.isStorage,
+      isHall: flags.isHall,
+    };
+  });
 }
 
 function synthesizedRooms(planId: string): Room[] {

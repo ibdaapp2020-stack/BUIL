@@ -5,7 +5,18 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   cacheComponents: true,
   partialPrefetching: true,
-  serverExternalPackages: ["pg", "sharp", "pdfmake", "exceljs", "bullmq", "ioredis", "bcryptjs"],
+  serverExternalPackages: [
+    "pg",
+    "sharp",
+    "pdfmake",
+    "exceljs",
+    "bullmq",
+    "ioredis",
+    "bcryptjs",
+    "tesseract.js",
+    "pdfjs-dist",
+    "@napi-rs/canvas",
+  ],
   turbopack: {
     rules: {
       "*.css": {

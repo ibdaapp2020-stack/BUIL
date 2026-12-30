@@ -12,6 +12,7 @@ import { analyzePlanForProject } from "@/services/projectNamingService";
 import { convertDwgToPdf, DwgConversionError } from "@/services/dwgConverter";
 import { setJobProgress } from "@/services/jobDispatcher";
 import { config } from "@/lib/config";
+import { detectPlanTrade } from "@/lib/trades/work-trades";
 import type { VisionJobData } from "@/services/queueService";
 import type { Job } from 'bullmq';
 
@@ -65,6 +66,11 @@ async function persistVisionResults(planId: string, analysis: PlanAnalysisResult
         dimensions: {
           area_m2: r.area_m2 ?? 0,
           room_type: r.roomType,
+          length_m: r.length_m,
+          width_m: r.width_m,
+          wall_area_m2: r.wall_area_m2,
+          ceiling_area_m2: r.ceiling_area_m2,
+          ceiling_height_m: r.ceiling_height_m,
         },
       })
       .returning();
@@ -179,6 +185,7 @@ export async function processVisionJobData(
       rawMeta: {
         source: config.visionTestMode ? 'test_mode' : 'claude_vision',
         detectedTitle: analysis.metadata.projectTitle,
+        kind: detectPlanTrade(analysis.metadata.projectTitle ?? "", file.originalName),
         roomCount: collectRoomsFromAnalysis(analysis).length,
       },
     })

@@ -196,6 +196,7 @@ export interface EngineeringRules {
     tiles: number;
     paint: number;
     plaster: number;
+    gypsum?: number;
     waterproof: number;
     contingency: number;
   };

@@ -41,8 +41,9 @@ describe("job errors and navigation", () => {
 
   it("maps legacy project routes onto shell tabs", () => {
     expect(tabIndexFromSegment(undefined)).toBe(0);
-    expect(tabIndexFromSegment("boq")).toBe(4);
-    expect(tabIndexFromSegment("export")).toBe(5);
+    expect(tabIndexFromSegment("model")).toBe(3);
+    expect(tabIndexFromSegment("boq")).toBe(5);
+    expect(tabIndexFromSegment("export")).toBe(6);
   });
 
   it("normalizes 0-1 and 0-100 bounding boxes", () => {

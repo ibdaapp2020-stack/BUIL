@@ -74,9 +74,21 @@ export function calcPaint(wallArea: number, ceilingArea: number, rules: Engineer
   return ((wallArea + ceilingArea) * 2 / 12) * (1 + rules.waste.paint);
 }
 
-/** Plaster / gypsum bags */
+/** Plaster bags for masonry walls. */
 export function calcPlaster(wallArea: number, rules: EngineeringRulesConfig): number {
   return (wallArea / 5) * (1 + rules.waste.plaster);
+}
+
+/** Standard Israeli gypsum board: 1.20 × 2.60 m. */
+export const GYPSUM_BOARD_WIDTH_M = 1.2;
+export const GYPSUM_BOARD_LENGTH_M = 2.6;
+export const GYPSUM_BOARD_AREA_M2 = GYPSUM_BOARD_WIDTH_M * GYPSUM_BOARD_LENGTH_M;
+
+/** Gypsum boards needed for a finished area, including waste and rounded up. */
+export function calcGypsumBoards(areaM2: number, rules: EngineeringRulesConfig): number {
+  if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
+  const waste = rules.waste.gypsum ?? 0.1;
+  return Math.ceil((areaM2 / GYPSUM_BOARD_AREA_M2) * (1 + waste));
 }
 
 /** Waterproofing area m² */
@@ -159,6 +171,15 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
   if (room.wallAreaM2 > 0 && !room.isExternal) {
     results.push(line('paint', round2(calcPaint(room.wallAreaM2, ceiling, rules))));
     results.push(line('plaster', round2(calcPlaster(room.wallAreaM2, rules))));
+  }
+
+  if (!room.isExternal && ceiling > 0) {
+    results.push(line('gypsum_ceiling', calcGypsumBoards(ceiling, rules)));
+  }
+
+  if (room.wallFinish === 'gypsum' && room.wallAreaM2 > 0 && !room.isExternal && !room.isBathroom && !room.isMamad) {
+    const netWall = Math.max(0, room.wallAreaM2 - (room.openingsAreaM2 ?? 0));
+    results.push(line('gypsum_walls', calcGypsumBoards(netWall, rules)));
   }
 
   // Doors: prefer vision counts; halls only get doors when detected; else 1 per livable room.

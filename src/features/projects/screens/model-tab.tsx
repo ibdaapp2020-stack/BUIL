@@ -78,10 +78,20 @@ export function ModelTab({
         }}
         doorLabel={t("modelDoor")}
         windowLabel={t("modelWindow")}
+        wallExternalLabel={t("modelWallExternal")}
+        wallInternalLabel={t("modelWallInternal")}
         widthLabel={t("openingWidth")}
         heightLabel={t("openingHeight")}
+        lengthLabel={t("wallLength")}
+        thicknessLabel={t("wallThickness")}
+        areaLabel={t("wallArea")}
+        netAreaLabel={t("wallNetArea")}
+        blockTypeLabel={t("wallBlockType")}
+        openingsLabel={t("wallOpenings")}
+        roomsLabel={t("wallRooms")}
         sillLabel={t("openingSill")}
         unitLabel={t("openingCm")}
+        areaUnitLabel={t("wallAreaUnit")}
       />
     </div>
   );

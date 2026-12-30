@@ -20,6 +20,7 @@ export function makePaintedWalls(model: HouseModel): THREE.Group {
     );
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.wall = true;
     group.add(mesh);
   }
   return group;

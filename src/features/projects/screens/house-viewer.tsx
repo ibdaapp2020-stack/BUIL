@@ -6,7 +6,15 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Button } from "@/components/ui/button";
 import { BLOCK_KIND_ORDER, BLOCK_TYPES, DEFAULT_BLOCK_PALETTE, type BlockKind } from "@/lib/model3d/block-types";
 import { makeFloorTexture, makeOpenings, makeRealisticWalls } from "@/lib/model3d/block-meshes";
-import { buildHouseModel, canWalkTo, roomAt, type HouseModel } from "@/lib/model3d/house-model";
+import {
+  buildHouseModel,
+  canWalkTo,
+  describeWall,
+  roomAt,
+  wallAtPoint,
+  type HouseModel,
+  type WallDetails,
+} from "@/lib/model3d/house-model";
 import { makeConcreteStructure, makeGypsumCeiling, makePaintedWalls, makeSteelFrame } from "@/lib/model3d/trade-meshes";
 import type { WorkTrade } from "@/lib/trades/work-trades";
 import type { Room } from "@/types/domain";
@@ -16,14 +24,25 @@ export type ViewerTrade = WorkTrade | "all";
 type ViewMode = "orbit" | "walk";
 
 interface OpeningPick {
+  type: "opening";
   kind: "door" | "window";
   widthM: number;
   heightM: number;
   sillM: number;
 }
 
+interface WallPick extends WallDetails {
+  type: "wall";
+}
+
+type ViewerPick = OpeningPick | WallPick;
+
 function formatCm(meters: number, unitLabel: string): string {
   return `${Math.round(meters * 100)} ${unitLabel}`;
+}
+
+function formatArea(meters2: number, unitLabel: string): string {
+  return `${meters2.toFixed(1)} ${unitLabel}`;
 }
 
 function isPickableMesh(object: THREE.Object3D): boolean {
@@ -48,10 +67,20 @@ export function HouseViewer({
   blockLabels,
   doorLabel,
   windowLabel,
+  wallExternalLabel,
+  wallInternalLabel,
   widthLabel,
   heightLabel,
+  lengthLabel,
+  thicknessLabel,
+  areaLabel,
+  netAreaLabel,
+  blockTypeLabel,
+  openingsLabel,
+  roomsLabel,
   sillLabel,
   unitLabel,
+  areaUnitLabel,
   trade = "all",
 }: {
   rooms: Room[];
@@ -65,10 +94,20 @@ export function HouseViewer({
   blockLabels: Record<BlockKind, string>;
   doorLabel: string;
   windowLabel: string;
+  wallExternalLabel: string;
+  wallInternalLabel: string;
   widthLabel: string;
   heightLabel: string;
+  lengthLabel: string;
+  thicknessLabel: string;
+  areaLabel: string;
+  netAreaLabel: string;
+  blockTypeLabel: string;
+  openingsLabel: string;
+  roomsLabel: string;
   sillLabel: string;
   unitLabel: string;
+  areaUnitLabel: string;
   trade?: ViewerTrade;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -78,7 +117,8 @@ export function HouseViewer({
   const [mode, setMode] = useState<ViewMode>("orbit");
   const [showCeiling, setShowCeiling] = useState(false);
   const [here, setHere] = useState<string | null>(null);
-  const [picked, setPicked] = useState<OpeningPick | null>(null);
+  const [picked, setPicked] = useState<ViewerPick | null>(null);
+  const [pickedTrade, setPickedTrade] = useState(trade);
   const [internalKind, setInternalKind] = useState<BlockKind>(DEFAULT_BLOCK_PALETTE.internal);
   const [externalKind, setExternalKind] = useState<BlockKind>(DEFAULT_BLOCK_PALETTE.external);
   const model = useMemo(
@@ -86,13 +126,14 @@ export function HouseViewer({
     [rooms, internalKind, externalKind],
   );
 
+  if (pickedTrade !== trade) {
+    setPickedTrade(trade);
+    setPicked(null);
+  }
+
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
-
-  useEffect(() => {
-    setPicked(null);
-  }, [trade]);
 
   useEffect(() => {
     ceilingRef.current = showCeiling;
@@ -230,12 +271,12 @@ export function HouseViewer({
       keysRef.current.delete(event.key.toLowerCase());
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (modeRef.current !== "walk") return;
-      dragging = true;
       lastX = event.clientX;
       lastY = event.clientY;
       downX = event.clientX;
       downY = event.clientY;
+      if (modeRef.current !== "walk") return;
+      dragging = true;
       try {
         renderer.domElement.setPointerCapture(event.pointerId);
       } catch {
@@ -251,16 +292,31 @@ export function HouseViewer({
     };
     const onPointerUp = (event: PointerEvent) => {
       dragging = false;
-      if (modeRef.current !== "walk") return;
       const moved = Math.hypot(event.clientX - downX, event.clientY - downY);
       if (moved > 6) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObjects(scene.children, true).find((item) => isPickableMesh(item.object));
-      const opening = hit?.object.userData.opening as OpeningPick | undefined;
-      setPicked(opening ?? null);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      for (const hit of hits) {
+        if (!isPickableMesh(hit.object)) continue;
+        const opening = hit.object.userData.opening as Omit<OpeningPick, "type"> | undefined;
+        if (opening) {
+          setPicked({ type: "opening", ...opening });
+          return;
+        }
+        if (!hit.object.userData.wall) break;
+        const wall = wallAtPoint(model, hit.point.x, hit.point.y, hit.point.z);
+        if (wall) {
+          setPicked({
+            type: "wall",
+            ...describeWall(model, wall, { internal: internalKind, external: externalKind }),
+          });
+          return;
+        }
+      }
+      setPicked(null);
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -350,7 +406,7 @@ export function HouseViewer({
       });
       host.removeChild(renderer.domElement);
     };
-  }, [model, trade]);
+  }, [model, trade, internalKind, externalKind]);
 
   if (!model) {
     return <p className="text-sm text-muted">{emptyLabel}</p>;
@@ -385,19 +441,53 @@ export function HouseViewer({
       {mode === "walk" && <p className="text-sm text-muted">{walkHint}</p>}
       <div className="relative">
         <div ref={hostRef} className="h-[min(72vh,640px)] min-h-[420px] overflow-hidden rounded-xl border border-border bg-slate-100" />
-        {picked && mode === "walk" && (
-          <div className="absolute top-3 end-3 rounded-xl border border-border bg-white/95 px-4 py-3 text-sm shadow">
-            <p className="font-bold">{picked.kind === "door" ? doorLabel : windowLabel}</p>
-            <p>
-              {widthLabel}: {formatCm(picked.widthM, unitLabel)}
-            </p>
-            <p>
-              {heightLabel}: {formatCm(picked.heightM, unitLabel)}
-            </p>
-            {picked.kind === "window" && (
-              <p>
-                {sillLabel}: {formatCm(picked.sillM, unitLabel)}
-              </p>
+        {picked && (
+          <div className="absolute top-3 end-3 max-w-[min(100%-1.5rem,16rem)] rounded-xl border border-border bg-white/95 px-4 py-3 text-sm shadow">
+            {picked.type === "opening" ? (
+              <>
+                <p className="font-bold">{picked.kind === "door" ? doorLabel : windowLabel}</p>
+                <p>
+                  {widthLabel}: {formatCm(picked.widthM, unitLabel)}
+                </p>
+                <p>
+                  {heightLabel}: {formatCm(picked.heightM, unitLabel)}
+                </p>
+                {picked.kind === "window" && (
+                  <p>
+                    {sillLabel}: {formatCm(picked.sillM, unitLabel)}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="font-bold">{picked.external ? wallExternalLabel : wallInternalLabel}</p>
+                <p>
+                  {lengthLabel}: {formatCm(picked.lengthM, unitLabel)}
+                </p>
+                <p>
+                  {heightLabel}: {formatCm(picked.heightM, unitLabel)}
+                </p>
+                <p>
+                  {thicknessLabel}: {formatCm(picked.thicknessM, unitLabel)}
+                </p>
+                <p>
+                  {areaLabel}: {formatArea(picked.grossAreaM2, areaUnitLabel)}
+                </p>
+                <p>
+                  {netAreaLabel}: {formatArea(picked.netAreaM2, areaUnitLabel)}
+                </p>
+                <p>
+                  {blockTypeLabel}: {blockLabels[picked.blockKind]}
+                </p>
+                <p>
+                  {openingsLabel}: {picked.windowCount} {windowLabel} · {picked.doorCount} {doorLabel}
+                </p>
+                {picked.roomNames.length > 0 && (
+                  <p>
+                    {roomsLabel}: {picked.roomNames.join(", ")}
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
@@ -485,6 +575,7 @@ function makeWallCores(model: HouseModel): THREE.Group {
     );
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.wall = true;
     group.add(mesh);
   }
   return group;

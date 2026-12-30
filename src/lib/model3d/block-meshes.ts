@@ -21,10 +21,14 @@ export function makeRealisticWalls(model: HouseModel): THREE.Group {
     const full = blocks.filter((block) => !block.cut);
     const cut = blocks.filter((block) => block.cut);
     if (full.length > 0) {
-      group.add(instanceBlocks(full, spec.hollow ? hollowGeometry(spec.holes) : new THREE.BoxGeometry(1, 1, 1), material));
+      const mesh = instanceBlocks(full, spec.hollow ? hollowGeometry(spec.holes) : new THREE.BoxGeometry(1, 1, 1), material);
+      mesh.userData.wall = true;
+      group.add(mesh);
     }
     if (cut.length > 0) {
-      group.add(instanceBlocks(cut, new THREE.BoxGeometry(1, 1, 1), material.clone()));
+      const mesh = instanceBlocks(cut, new THREE.BoxGeometry(1, 1, 1), material.clone());
+      mesh.userData.wall = true;
+      group.add(mesh);
     }
   }
   return group;

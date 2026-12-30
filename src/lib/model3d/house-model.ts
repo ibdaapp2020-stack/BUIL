@@ -71,6 +71,20 @@ export interface HouseModel {
   spawn: { x: number; z: number; yaw: number };
 }
 
+export interface WallDetails {
+  external: boolean;
+  lengthM: number;
+  heightM: number;
+  thicknessM: number;
+  grossAreaM2: number;
+  openingsAreaM2: number;
+  netAreaM2: number;
+  blockKind: BlockKind;
+  doorCount: number;
+  windowCount: number;
+  roomNames: string[];
+}
+
 function num(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value;
   if (typeof value === "string" && value.trim()) {
@@ -316,10 +330,35 @@ function addOpenings(rooms: HouseRoom[], walls: WallSegment[]): void {
   }
 }
 
-function inOpening(wall: WallSegment, along: number, y: number): boolean {
-  return wall.openings.some(
-    (opening) => along >= opening.start && along <= opening.end && y >= opening.bottom && y <= opening.top,
-  );
+interface BlockPiece {
+  start: number;
+  end: number;
+  bottom: number;
+  top: number;
+}
+
+function clipPieceAgainstOpening(piece: BlockPiece, opening: WallSegment["openings"][number]): BlockPiece[] {
+  const overlapStart = Math.max(piece.start, opening.start);
+  const overlapEnd = Math.min(piece.end, opening.end);
+  const overlapBottom = Math.max(piece.bottom, opening.bottom);
+  const overlapTop = Math.min(piece.top, opening.top);
+  if (overlapEnd - overlapStart < 0.001 || overlapTop - overlapBottom < 0.001) return [piece];
+  const next: BlockPiece[] = [];
+  if (opening.start - piece.start >= 0.04) next.push({ ...piece, end: opening.start });
+  if (piece.end - opening.end >= 0.04) next.push({ ...piece, start: opening.end });
+  if (overlapEnd - overlapStart >= 0.04) {
+    if (opening.bottom - piece.bottom >= 0.04) {
+      next.push({ start: overlapStart, end: overlapEnd, bottom: piece.bottom, top: opening.bottom });
+    }
+    if (piece.top - opening.top >= 0.04) {
+      next.push({ start: overlapStart, end: overlapEnd, bottom: opening.top, top: piece.top });
+    }
+  }
+  return next;
+}
+
+function clipBlockAgainstOpenings(piece: BlockPiece, openings: WallSegment["openings"]): BlockPiece[] {
+  return openings.reduce((pieces, opening) => pieces.flatMap((item) => clipPieceAgainstOpening(item, opening)), [piece]);
 }
 
 function buildBlocks(walls: WallSegment[], height: number, palette: BlockPalette): BlockInstance[] {
@@ -327,28 +366,33 @@ function buildBlocks(walls: WallSegment[], height: number, palette: BlockPalette
   for (const wall of walls) {
     const spec = BLOCK_TYPES[wall.external ? palette.external : palette.internal];
     const rows = Math.max(1, Math.round(height / spec.heightM));
+    const rowHeight = height / rows;
     for (let row = 0; row < rows; row += 1) {
-      const y = row * spec.heightM + spec.heightM / 2;
+      const bottom = row * rowHeight;
+      const top = Math.min(height, bottom + rowHeight);
       const offset = row % 2 === 0 ? 0 : spec.lengthM / 2;
       for (let cursor = wall.start - offset; cursor < wall.end - 0.02; cursor += spec.lengthM) {
         const start = Math.max(wall.start, cursor);
         const end = Math.min(wall.end, cursor + spec.lengthM);
-        const length = end - start;
-        if (length < 0.08) continue;
-        const mid = (start + end) / 2;
-        if (inOpening(wall, mid, y)) continue;
-        blocks.push({
-          x: wall.axis === "x" ? mid : wall.fixed,
-          y,
-          z: wall.axis === "x" ? wall.fixed : mid,
-          rotY: wall.axis === "x" ? 0 : Math.PI / 2,
-          length: Math.max(0.06, length - 0.01),
-          height: spec.heightM - 0.01,
-          thickness: wall.thickness,
-          color: spec.color,
-          kind: spec.kind,
-          cut: length < spec.lengthM - 0.03,
-        });
+        if (end - start < 0.08) continue;
+        for (const piece of clipBlockAgainstOpenings({ start, end, bottom, top }, wall.openings)) {
+          const length = piece.end - piece.start;
+          const pieceHeight = piece.top - piece.bottom;
+          if (length < 0.04 || pieceHeight < 0.04) continue;
+          const mid = (piece.start + piece.end) / 2;
+          blocks.push({
+            x: wall.axis === "x" ? mid : wall.fixed,
+            y: (piece.bottom + piece.top) / 2,
+            z: wall.axis === "x" ? wall.fixed : mid,
+            rotY: wall.axis === "x" ? 0 : Math.PI / 2,
+            length: Math.max(0.04, length - 0.008),
+            height: Math.max(0.04, pieceHeight - 0.008),
+            thickness: wall.thickness,
+            color: spec.color,
+            kind: spec.kind,
+            cut: length < spec.lengthM - 0.03 || pieceHeight < spec.heightM - 0.03,
+          });
+        }
       }
     }
   }
@@ -478,4 +522,48 @@ export function roomAt(model: HouseModel, x: number, z: number): HouseRoom | nul
   return (
     model.rooms.find((room) => x >= room.x && x <= room.x + room.width && z >= room.z && z <= room.z + room.depth) ?? null
   );
+}
+
+export function wallAtPoint(model: HouseModel, x: number, y: number, z: number): WallSegment | null {
+  if (y < -0.08 || y > model.height + 0.12) return null;
+  let best: WallSegment | null = null;
+  let bestDist = Infinity;
+  for (const wall of model.walls) {
+    const along = wall.axis === "x" ? x : z;
+    const across = wall.axis === "x" ? z : x;
+    if (along < wall.start - 0.08 || along > wall.end + 0.08) continue;
+    const dist = Math.abs(across - wall.fixed);
+    if (dist <= wall.thickness / 2 + 0.14 && dist < bestDist) {
+      best = wall;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+export function describeWall(
+  model: HouseModel,
+  wall: WallSegment,
+  palette: BlockPalette = DEFAULT_BLOCK_PALETTE,
+): WallDetails {
+  const lengthM = wall.end - wall.start;
+  const heightM = model.height;
+  const openingsAreaM2 = wall.openings.reduce(
+    (sum, opening) => sum + (opening.end - opening.start) * (opening.top - opening.bottom),
+    0,
+  );
+  const grossAreaM2 = lengthM * heightM;
+  return {
+    external: wall.external,
+    lengthM,
+    heightM,
+    thicknessM: wall.thickness,
+    grossAreaM2,
+    openingsAreaM2,
+    netAreaM2: Math.max(0, grossAreaM2 - openingsAreaM2),
+    blockKind: wall.external ? palette.external : palette.internal,
+    doorCount: wall.openings.filter((opening) => opening.bottom <= 0.2).length,
+    windowCount: wall.openings.filter((opening) => opening.bottom > 0.2).length,
+    roomNames: model.rooms.filter((room) => wallsTouching(room, [wall]).length > 0).map((room) => room.name),
+  };
 }

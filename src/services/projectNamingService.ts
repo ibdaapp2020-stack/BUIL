@@ -19,7 +19,7 @@ export interface ResolvedProjectTitle {
 
 export function cleanProjectTitle(raw: string): string {
   return raw
-    .replace(/\.(pdf|png|jpe?g|dwg)$/i, '')
+    .replace(/\.(pdf|png|jpe?g|dwg|dxf|ifc)$/i, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 500);
@@ -37,7 +37,7 @@ export function isFilenameLikeTitle(title: string, originalFileName?: string): b
   ) {
     return true;
   }
-  if (/\.(pdf|png|jpe?g|dwg|docx?)$/i.test(t)) return true;
+  if (/\.(pdf|png|jpe?g|dwg|dxf|ifc|docx?)$/i.test(t)) return true;
   if (/^\d{8}[\s_-]?\d{4,}/.test(t)) return true;
 
   const alphaRatio =

@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
     "tesseract.js",
     "pdfjs-dist",
     "@napi-rs/canvas",
+    "web-ifc",
+    "dxf-parser",
   ],
   turbopack: {
     rules: {

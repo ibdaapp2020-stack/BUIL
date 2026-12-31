@@ -55,6 +55,10 @@ function formulaText(itemKey: string, rules: EngineeringRules, he: boolean): str
       return he
         ? `רוחב קורה × גובה × אורך × (1 + ${contingency})`
         : `beam width × height × length × (1 + ${contingency})`;
+    case "concrete_mamad":
+      return he
+        ? `שטח קירות ממ״ד × עובי ${rules.mamad.wall_thickness} מ' × (1 + ${contingency})`
+        : `mamad wall area × thickness ${rules.mamad.wall_thickness} m × (1 + ${contingency})`;
     case "steel_columns":
       return he
         ? `נפח עמודים × ${mid(rules.concrete.column_steel_ratio)} × (1 + ${contingency})`

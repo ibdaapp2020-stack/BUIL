@@ -64,36 +64,6 @@ function areaOf(rect: NormRect): number {
   return Math.max(0, rect.right - rect.left) * Math.max(0, rect.bottom - rect.top);
 }
 
-function fitLayouts(layouts: RoomLayout[]): void {
-  if (layouts.length === 0) return;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const layout of layouts) {
-    minX = Math.min(minX, layout.rect.left);
-    minY = Math.min(minY, layout.rect.top);
-    maxX = Math.max(maxX, layout.rect.right);
-    maxY = Math.max(maxY, layout.rect.bottom);
-  }
-  const margin = 4;
-  const contentW = maxX - minX;
-  const contentH = maxY - minY;
-  if (contentW <= 0 || contentH <= 0) return;
-  const avail = 100 - margin * 2;
-  const scale = Math.min(Math.max(Math.min(avail / contentW, avail / contentH), 0.35), 1);
-  const offsetX = margin + (avail - contentW * scale) / 2 - minX * scale;
-  const offsetY = margin + (avail - contentH * scale) / 2 - minY * scale;
-  for (const layout of layouts) {
-    layout.rect = {
-      left: layout.rect.left * scale + offsetX,
-      top: layout.rect.top * scale + offsetY,
-      right: layout.rect.right * scale + offsetX,
-      bottom: layout.rect.bottom * scale + offsetY,
-    };
-  }
-}
-
 export function layoutRooms(rooms: Room[]): RoomLayout[] {
   const layouts: RoomLayout[] = [];
   for (const room of rooms) {
@@ -104,49 +74,6 @@ export function layoutRooms(rooms: Room[]): RoomLayout[] {
       rect: { left: bbox[0] ?? 0, top: bbox[1] ?? 0, right: bbox[2] ?? 0, bottom: bbox[3] ?? 0 },
     });
   }
-  if (layouts.length < 2) return layouts;
-  layouts.sort((a, b) => areaOf(b.rect) - areaOf(a.rect));
-  const gap = 0.6;
-  for (let pass = 0; pass < 120; pass += 1) {
-    let moved = false;
-    for (let i = 0; i < layouts.length; i += 1) {
-      for (let j = i + 1; j < layouts.length; j += 1) {
-        const anchor = layouts[i];
-        const mover = layouts[j];
-        if (!anchor || !mover) continue;
-        if (isHallway(anchor.room) || isHallway(mover.room)) continue;
-        const overlapW =
-          Math.min(anchor.rect.right, mover.rect.right) - Math.max(anchor.rect.left, mover.rect.left);
-        const overlapH =
-          Math.min(anchor.rect.bottom, mover.rect.bottom) - Math.max(anchor.rect.top, mover.rect.top);
-        if (overlapW <= 0 || overlapH <= 0) continue;
-        moved = true;
-        const anchorCx = (anchor.rect.left + anchor.rect.right) / 2;
-        const anchorCy = (anchor.rect.top + anchor.rect.bottom) / 2;
-        const moverCx = (mover.rect.left + mover.rect.right) / 2;
-        const moverCy = (mover.rect.top + mover.rect.bottom) / 2;
-        if (overlapW < overlapH) {
-          const push = overlapW + gap;
-          const dx = moverCx >= anchorCx ? push : -push;
-          mover.rect = {
-            ...mover.rect,
-            left: mover.rect.left + dx,
-            right: mover.rect.right + dx,
-          };
-        } else {
-          const push = overlapH + gap;
-          const dy = moverCy >= anchorCy ? push : -push;
-          mover.rect = {
-            ...mover.rect,
-            top: mover.rect.top + dy,
-            bottom: mover.rect.bottom + dy,
-          };
-        }
-      }
-    }
-    if (!moved) break;
-  }
-  fitLayouts(layouts);
   return [...layouts].sort((a, b) => areaOf(a.rect) - areaOf(b.rect));
 }
 

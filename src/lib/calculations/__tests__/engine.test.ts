@@ -5,7 +5,6 @@ import {
   estimateWallAreaM2,
   indexPreservedPrices,
   preservedUnitPrice,
-  reconcileDoorCount,
 } from "@/lib/calculations";
 import si from "@/constants/SI.json";
 import type { EngineeringRulesConfig, RoomInput } from "@/lib/calculations/types";
@@ -26,6 +25,36 @@ describe("shared calculation engine", () => {
     const lines = calculateRoomQuantities(room, rules);
     expect(lines.find((line) => line.itemKey === "concrete_slab")?.quantity).toBeCloseTo(1.2 * 1.06, 4);
     expect(lines.find((line) => line.itemKey === "doors")?.quantity).toBe(1);
+  });
+
+  test("counts mamad walls as concrete and skips blocks", () => {
+    const lines = calculateRoomQuantities(
+      { ...room, name: 'ממ"ד', isMamad: true, wallAreaM2: 18, areaM2: 9 },
+      rules,
+    );
+    expect(lines.find((line) => line.itemKey === "block15")).toBeUndefined();
+    expect(lines.find((line) => line.itemKey === "block20")).toBeUndefined();
+    expect(lines.find((line) => line.itemKey === "gypsum_ceiling")).toBeUndefined();
+    expect(lines.find((line) => line.itemKey === "concrete_mamad")?.quantity).toBeCloseTo(18 * 0.25 * 1.06, 4);
+    expect(lines.find((line) => line.itemKey === "concrete_slab")?.quantity).toBeCloseTo(9 * 0.25 * 1.06, 4);
+    expect(lines.find((line) => line.itemKey === "mamad_steel")?.quantity).toBeGreaterThan(0);
+  });
+
+  test("does not count a shared mamad wall as blocks on the neighboring room", () => {
+    const takeoff = buildProjectTakeoff(
+      [
+        { id: "salon", floorNo: 1, name: "סלון", areaM2: 20, wallAreaM2: 40, bbox: [0, 0, 50, 40] },
+        { id: "mamad", floorNo: 1, name: 'ממ"ד', areaM2: 9, wallAreaM2: 18, isMamad: true, bbox: [50, 0, 80, 30] },
+      ],
+      [],
+      rules,
+    );
+    const salonBlocks = takeoff.breakdown.find((line) => line.roomId === "salon" && line.itemKey === "block15");
+    const mamadBlocks = takeoff.breakdown.find((line) => line.roomId === "mamad" && (line.itemKey === "block15" || line.itemKey === "block20"));
+    expect(mamadBlocks).toBeUndefined();
+    const shared = Math.round(40 * (30 / 180) * 100) / 100;
+    expect(salonBlocks?.quantity).toBe(calcBlock15Internal(40 - shared, rules));
+    expect(takeoff.items.find((item) => item.itemKey === "concrete_mamad")?.quantity).toBeGreaterThan(0);
   });
 
   test("estimates wall area only for a positive floor area", () => {
@@ -50,19 +79,7 @@ describe("shared calculation engine", () => {
       rules,
     );
     expect(takeoff.breakdown.some((line) => line.roomId === "empty")).toBe(false);
-    expect(takeoff.items.find((item) => item.itemKey === "doors")?.quantity).toBe(
-      reconcileDoorCount(
-        [
-          { type: "door" },
-          { type: "door", geometry: { bbox: [0, 0, 1, 1] } },
-        ],
-        [
-          { name: "מחסן", isStorage: true },
-          { name: "סלון" },
-          { name: "מסדרון", isHall: true },
-        ],
-      ).count,
-    );
+    expect(takeoff.items.find((item) => item.itemKey === "doors")?.quantity).toBe(2);
   });
 
   test("keeps a price only for the same item key and unit, per project", () => {

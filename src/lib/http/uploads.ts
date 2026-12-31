@@ -7,7 +7,14 @@ import { ALLOWED_MIMES, sanitizeFilename } from "@/utils/helpers";
 import { ensureUploadDirs } from "@/services/dwgConverter";
 
 function allowed(file: File): boolean {
-  return ALLOWED_MIMES.includes(file.type) || file.name.toLowerCase().endsWith(".dwg") || file.name.toLowerCase().endsWith(".json");
+  const name = file.name.toLowerCase();
+  return (
+    ALLOWED_MIMES.includes(file.type) ||
+    name.endsWith(".dwg") ||
+    name.endsWith(".dxf") ||
+    name.endsWith(".ifc") ||
+    name.endsWith(".json")
+  );
 }
 
 export async function saveFormFile(file: File, fieldname: string, allowJson = false): Promise<UploadedFile> {

@@ -55,6 +55,13 @@ async function persistVisionResults(planId: string, analysis: PlanAnalysisResult
     const key = `${r.floor ?? 1}:${r.name}`;
     if (roomMap.has(key)) continue;
 
+    const doorCount =
+      r.door_count ??
+      analysis.elements.filter((el) => el.type === "door" && el.roomName === r.name && (el.floor ?? 1) === (r.floor ?? 1)).length;
+    const windowCount =
+      r.window_count ??
+      analysis.elements.filter((el) => el.type === "window" && el.roomName === r.name && (el.floor ?? 1) === (r.floor ?? 1)).length;
+
     const [room] = await db
       .insert(rooms)
       .values({
@@ -71,6 +78,8 @@ async function persistVisionResults(planId: string, analysis: PlanAnalysisResult
           wall_area_m2: r.wall_area_m2,
           ceiling_area_m2: r.ceiling_area_m2,
           ceiling_height_m: r.ceiling_height_m,
+          door_count: doorCount,
+          window_count: windowCount,
         },
       })
       .returning();

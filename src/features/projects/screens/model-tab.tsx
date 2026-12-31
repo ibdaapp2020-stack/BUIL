@@ -68,8 +68,6 @@ export function ModelTab({
         ceilingLabel={t("modelCeiling")}
         walkHint={t("modelWalkHint")}
         emptyLabel={t("noModelYet")}
-        internalLabel={t("modelInternalBlocks")}
-        externalLabel={t("modelExternalBlocks")}
         blockLabels={{
           gypsum: t("blockGypsum"),
           aac: t("blockAac"),
@@ -80,6 +78,8 @@ export function ModelTab({
         windowLabel={t("modelWindow")}
         wallExternalLabel={t("modelWallExternal")}
         wallInternalLabel={t("modelWallInternal")}
+        wallMamadLabel={t("modelWallMamad")}
+        wallConcreteLabel={t("wallConcrete")}
         widthLabel={t("openingWidth")}
         heightLabel={t("openingHeight")}
         lengthLabel={t("wallLength")}

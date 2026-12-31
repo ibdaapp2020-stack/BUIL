@@ -31,7 +31,7 @@ export function makeGypsumCeiling(model: HouseModel): THREE.Group {
   const material = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.78 });
   const joint = new THREE.MeshStandardMaterial({ color: "#e2e8f0", roughness: 0.9 });
   for (const room of model.rooms) {
-    if (room.external) continue;
+    if (room.external || room.mamad) continue;
     const cols = Math.max(1, Math.ceil(room.width / BOARD_W));
     const rows = Math.max(1, Math.ceil(room.depth / BOARD_L));
     for (let col = 0; col < cols; col++) {
@@ -72,6 +72,30 @@ export function makeConcreteStructure(model: HouseModel): THREE.Group {
       column.castShadow = true;
       group.add(column);
     }
+  }
+  return group;
+}
+
+export function makeMamadWalls(model: HouseModel): THREE.Group {
+  const group = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({ color: "#9ca3af", roughness: 0.9 });
+  for (const solid of model.solids) {
+    if (!solid.mamad) continue;
+    const length = solid.end - solid.start;
+    const height = solid.top - solid.bottom;
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(solid.axis === "x" ? length : solid.thickness, height, solid.axis === "x" ? solid.thickness : length),
+      concrete,
+    );
+    mesh.position.set(
+      solid.axis === "x" ? (solid.start + solid.end) / 2 : solid.fixed,
+      (solid.bottom + solid.top) / 2,
+      solid.axis === "x" ? solid.fixed : (solid.start + solid.end) / 2,
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.wall = true;
+    group.add(mesh);
   }
   return group;
 }

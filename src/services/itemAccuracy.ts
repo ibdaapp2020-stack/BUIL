@@ -178,7 +178,26 @@ export function buildItemAccuracy(itemKey: string | null, ctx: ItemAccuracyConte
       ],
     };
   }
-  if (key.includes('mamad') || key.includes('mamad')) {
+  if (key === 'concrete_mamad') {
+    return {
+      score: 86,
+      level: 'high',
+      source: 'formula',
+      reasons: [
+        {
+          code: 'mamad_concrete_walls',
+          severity: 'info',
+          message: msg(
+            ctx.lang,
+            'קירות הממ״ד מחושבים כבטון מזוין, בלי בלוקים.',
+            'Mamad walls are counted as reinforced concrete, without blocks.'
+          ),
+        },
+        contingencyReason(ctx.lang, c),
+      ],
+    };
+  }
+  if (key.includes('mamad')) {
     return {
       score: 86,
       level: 'high',

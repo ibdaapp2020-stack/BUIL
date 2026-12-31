@@ -139,7 +139,13 @@ export function TradeTab({
               <tbody>
                 {workRooms.map((room) => (
                   <tr key={room.id}>
-                    <Td>{room.name}</Td>
+                    <Td>
+                      {room.name}
+                      {(trade === "blocks" || trade === "concrete") &&
+                        (room.isMamad || /ממ"ד|ממד|mamad/i.test(room.name)) && (
+                          <span className="ms-2 text-xs font-semibold text-slate-500">{t("mamadConcreteNote")}</span>
+                        )}
+                    </Td>
                     <Td>{formatQty(room.areaM2)}</Td>
                     <Td>{formatQty(room.wallAreaM2)}</Td>
                     <Td>{room.doorCount ?? "—"}</Td>

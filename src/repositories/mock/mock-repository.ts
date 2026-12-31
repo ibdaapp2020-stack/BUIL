@@ -213,11 +213,15 @@ export class MockRepository implements AppRepository {
   }
 
   private roomsForTakeoff(projectId: string): Room[] {
-    const plans = this.db.plans.filter((plan) => plan.projectId === projectId);
-    const architectural = plans.filter((plan) => !isFinishPlanKind(plan.rawMeta?.kind));
-    const sourcePlans = architectural.length > 0 ? architectural : plans;
-    const planIds = new Set(sourcePlans.map((plan) => plan.id));
-    const rooms = this.db.rooms.filter((room) => planIds.has(room.planId));
+    const plans = this.db.plans
+      .filter((plan) => plan.projectId === projectId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const source =
+      plans.find((plan) => plan.rawMeta?.kind === "architectural") ??
+      plans.find((plan) => !isFinishPlanKind(plan.rawMeta?.kind)) ??
+      plans[0];
+    if (!source) return [];
+    const rooms = this.db.rooms.filter((room) => room.planId === source.id);
     return rooms.length > 0 ? rooms : this.roomsForLatestPlan(projectId);
   }
 
@@ -244,7 +248,11 @@ export class MockRepository implements AppRepository {
     });
     const rooms = analyzed.length > 0 ? roomsFromAnalysis(planId, analyzed) : synthesizedRooms(planId);
     this.db.rooms.push(...rooms);
-    this.db.elements.push(...synthesizedElements(planId, rooms[0]?.id ?? null));
+    this.db.elements.push(
+      ...(analyzed.length > 0
+        ? elementsFromOpenings(planId, rooms, job.analysis?.openings ?? [])
+        : synthesizedElements(planId, rooms[0]?.id ?? null)),
+    );
     job.applied = true;
   }
 
@@ -856,7 +864,12 @@ function roomsFromAnalysis(
         wall_area_m2: room.wallAreaM2,
         ceiling_area_m2: room.ceilingAreaM2,
         ceiling_height_m: room.ceilingHeightM,
+        door_count: room.doorCount,
+        window_count: room.windowCount,
       },
+      doorCount: room.doorCount,
+      windowCount: room.windowCount,
+      doorCountSource: room.doorCount != null ? "vision" : undefined,
       isBathroom: flags.isBathroom,
       isExternal: flags.isExternal,
       isMamad: flags.isMamad,
@@ -929,6 +942,23 @@ function synthesizedRooms(planId: string): Room[] {
       doorCountSource: "vision",
     },
   ];
+}
+
+function elementsFromOpenings(
+  planId: string,
+  rooms: Room[],
+  openings: NonNullable<StoredJob["analysis"]>["openings"],
+): PlanElement[] {
+  return (openings ?? []).map((opening) => ({
+    id: createId(),
+    planId,
+    roomId: rooms.find((room) => room.name === opening.roomName)?.id ?? null,
+    type: opening.type,
+    geometry: { bbox: opening.bbox },
+    dimensions: { width_m: opening.widthM, height_m: opening.heightM },
+    confidenceScore: opening.confidenceScore,
+    status: opening.confidenceScore >= 80 ? "auto" : "confirm",
+  }));
 }
 
 function synthesizedElements(planId: string, roomId: string | null): PlanElement[] {

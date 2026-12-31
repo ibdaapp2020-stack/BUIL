@@ -41,6 +41,7 @@ export interface RoomInput {
   isKitchen?: boolean;
   isStorage?: boolean;
   isHall?: boolean;
+  mamadSharedWallAreaM2?: number;
   wallFinish?: "gypsum" | "plaster" | "block";
   doorCount?: number;
   doorCountSource?: "vision" | "estimated" | "reconciled";
@@ -82,6 +83,7 @@ export interface TakeoffRoom {
   name: string;
   areaM2: number | string | null;
   dimensions?: unknown;
+  bbox?: unknown;
   wallAreaM2?: number;
   ceilingAreaM2?: number;
   openingsAreaM2?: number;

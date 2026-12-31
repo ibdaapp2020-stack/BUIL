@@ -21,6 +21,8 @@ export function resolveUploadMime(mime: string | undefined, filename: string): s
   if (ext === '.png' || m === 'image/png') return 'image/png';
   if (ext === '.jpg' || ext === '.jpeg' || m === 'image/jpeg' || m === 'image/jpg') return 'image/jpeg';
   if (ext === '.dwg' || m === 'application/acad' || m === 'image/vnd.dwg') return 'application/acad';
+  if (ext === '.dxf' || m === 'application/dxf' || m === 'image/vnd.dxf') return 'application/dxf';
+  if (ext === '.ifc' || m === 'application/x-step' || m === 'application/ifc') return 'application/x-step';
 
   if (m && m !== 'application/octet-stream') return m;
   return m || 'application/octet-stream';
@@ -33,6 +35,8 @@ export function detectFileType(mime: string, filename: string): string {
   if (resolved === 'image/png' || ext === '.png') return 'png';
   if (resolved === 'image/jpeg' || ext === '.jpg' || ext === '.jpeg') return 'jpg';
   if (ext === '.dwg' || resolved === 'application/acad' || resolved === 'image/vnd.dwg') return 'dwg';
+  if (ext === '.dxf' || resolved === 'application/dxf' || resolved === 'image/vnd.dxf') return 'dxf';
+  if (ext === '.ifc' || resolved === 'application/x-step' || resolved === 'application/ifc') return 'ifc';
   return 'plan';
 }
 
@@ -42,6 +46,10 @@ export const ALLOWED_MIMES = [
   'image/jpeg',
   'application/acad',
   'image/vnd.dwg',
+  'application/dxf',
+  'image/vnd.dxf',
+  'application/x-step',
+  'application/ifc',
   'application/octet-stream',
 ];
 

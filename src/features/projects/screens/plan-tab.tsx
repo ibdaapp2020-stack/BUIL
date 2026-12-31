@@ -60,7 +60,7 @@ export function PlanTab({
         ref={inputRef}
         type="file"
         multiple
-        accept=".pdf,.png,.jpg,.jpeg,.dwg,application/pdf,image/png,image/jpeg"
+        accept=".pdf,.png,.jpg,.jpeg,.dwg,.dxf,.ifc,application/pdf,image/png,image/jpeg"
         className="hidden"
         onChange={(event) => {
           const next = [...(event.target.files ?? [])];

@@ -1,6 +1,6 @@
 import type { WorkTrade } from "@/lib/trades/work-trades";
 
-export type ProjectTab = "overview" | "plans" | "rooms" | "model" | "elements" | "boq" | "reports";
+export type ProjectTab = "overview" | "plans" | "rooms" | "model" | "elements" | "boq" | "engineering" | "reports";
 
 export function tabFromSegment(segment?: string | null): ProjectTab {
   if (segment === "plans" || segment === "plan") return "plans";
@@ -8,13 +8,14 @@ export function tabFromSegment(segment?: string | null): ProjectTab {
   if (segment === "model" || segment === "3d") return "model";
   if (segment === "elements") return "elements";
   if (segment === "boq") return "boq";
+  if (segment === "engineering") return "engineering";
   if (segment === "export" || segment === "reports") return "reports";
   return "overview";
 }
 
 export function tabIndexFromSegment(segment?: string | null): number {
   const tab = tabFromSegment(segment);
-  return ["overview", "plans", "rooms", "model", "elements", "boq", "reports"].indexOf(tab);
+  return ["overview", "plans", "rooms", "model", "elements", "boq", "engineering", "reports"].indexOf(tab);
 }
 
 export const routes = {

@@ -7,6 +7,10 @@ describe("plan labels and dimensions", () => {
     expect(matchRoomLabel("ח שינה הורים", 0).name).toBe("ח. שינה הורים");
     expect(matchRoomLabel("סלון", 1).roomType).toBe("living");
     expect(matchRoomLabel("מרפסת", 2).roomType).toBe("balcony");
+    expect(matchRoomLabel("מקלחת", 3).roomType).toBe("bathroom");
+    expect(matchRoomLabel('ממ"ד', 4).roomType).toBe("mamad");
+    expect(matchRoomLabel("מטבח", 5).roomType).toBe("kitchen");
+    expect(matchRoomLabel("שירותים", 6).name).toBe("שירותים");
   });
 
   it("detects a gypsum ceiling plan", () => {

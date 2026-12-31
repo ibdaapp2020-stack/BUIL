@@ -35,12 +35,24 @@ export interface AnalyzedRoom {
   isKitchen?: boolean;
   isStorage?: boolean;
   isHall?: boolean;
+  doorCount?: number;
+  windowCount?: number;
+}
+
+export interface AnalyzedOpening {
+  type: "door" | "window";
+  roomName?: string;
+  bbox: [number, number, number, number];
+  widthM?: number;
+  heightM?: number;
+  confidenceScore: number;
 }
 
 export interface PlanAnalysisOutput {
   kind: PlanKind;
   ceilingHeightM: number;
   rooms: AnalyzedRoom[];
+  openings?: AnalyzedOpening[];
   notes: string[];
-  source: "ocr-geometry" | "fixture";
+  source: "ocr-geometry" | "fixture" | "dxf" | "ifc";
 }

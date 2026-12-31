@@ -174,15 +174,11 @@ export function reconcileDoorCount(
     };
   }
 
-  // Under-count → keep vision; slightly bump only if far below (~half expected)
+  // Under-count → keep the detections that were actually read from the plan.
   notes.push('undercount');
-  const bumped =
-    ratio < 0.45
-      ? Math.max(dedupedVisionCount, Math.round(expectedCount * 0.7))
-      : dedupedVisionCount;
   return {
-    count: bumped,
-    source: 'reconciled',
+    count: dedupedVisionCount,
+    source: 'vision',
     rawVisionCount,
     dedupedVisionCount,
     expectedCount,

@@ -174,6 +174,8 @@ export function collectRoomsFromAnalysis(analysis: PlanAnalysisResult): VisionRo
         wall_area_m2: room.wall_area_m2 ?? existing?.wall_area_m2,
         ceiling_area_m2: room.ceiling_area_m2 ?? existing?.ceiling_area_m2,
         ceiling_height_m: room.ceiling_height_m ?? existing?.ceiling_height_m,
+        door_count: room.door_count ?? existing?.door_count,
+        window_count: room.window_count ?? existing?.window_count,
       });
     }
   };
@@ -325,35 +327,37 @@ async function callClaude(
   }
 }
 
-export async function analyzePlan(filePath: string, mime: string): Promise<PlanAnalysisResult> {
-  if (!config.claudeApiKey || config.visionTestMode) {
-    const { analyzeUploadedPlan } = await import("@/lib/plans/analyzeUploadedPlan");
-    const fs = await import("fs/promises");
-    const bytes = await fs.readFile(filePath);
-    const local = await analyzeUploadedPlan(bytes, mime, filePath);
-    if (local.rooms.length === 0) {
-      throw new VisionAnalysisError("VISION_EMPTY", "Plan analysis found no rooms");
-    }
-    return {
-      metadata: {
-        projectTitle: local.kind === "architectural" || local.kind === "unknown" ? "תוכנית אדריכלית" : `תוכנית ${local.kind}`,
-        address: null,
-        titleConfidence: 70,
-      },
-      rooms: local.rooms.map((room) => ({
-        name: room.name,
-        floor: room.floor,
-        area_m2: room.areaM2,
-        bbox: room.bbox,
-        confidenceScore: room.confidenceScore,
-        roomType: room.roomType,
-        length_m: room.lengthM,
-        width_m: room.widthM,
-        wall_area_m2: room.wallAreaM2,
-        ceiling_area_m2: room.ceilingAreaM2,
-        ceiling_height_m: room.ceilingHeightM,
-      })),
-      elements: local.rooms.map((room) => ({
+async function analyzePlanLocally(filePath: string, mime: string): Promise<PlanAnalysisResult> {
+  const { analyzeUploadedPlan } = await import("@/lib/plans/analyzeUploadedPlan");
+  const fs = await import("fs/promises");
+  const bytes = await fs.readFile(filePath);
+  const local = await analyzeUploadedPlan(bytes, mime, filePath);
+  if (local.rooms.length === 0) {
+    throw new VisionAnalysisError("VISION_EMPTY", "Plan analysis found no rooms");
+  }
+  return {
+    metadata: {
+      projectTitle: local.kind === "architectural" || local.kind === "unknown" ? "תוכנית אדריכלית" : `תוכנית ${local.kind}`,
+      address: null,
+      titleConfidence: 70,
+    },
+    rooms: local.rooms.map((room) => ({
+      name: room.name,
+      floor: room.floor,
+      area_m2: room.areaM2,
+      bbox: room.bbox,
+      confidenceScore: room.confidenceScore,
+      roomType: room.roomType,
+      length_m: room.lengthM,
+      width_m: room.widthM,
+      wall_area_m2: room.wallAreaM2,
+      ceiling_area_m2: room.ceilingAreaM2,
+      ceiling_height_m: room.ceilingHeightM,
+      door_count: room.doorCount,
+      window_count: room.windowCount,
+    })),
+    elements: [
+      ...local.rooms.map((room) => ({
         type: "room",
         geometry: { bbox: room.bbox },
         dimensions: {
@@ -363,12 +367,32 @@ export async function analyzePlan(filePath: string, mime: string): Promise<PlanA
           wall_area_m2: room.wallAreaM2,
           ceiling_area_m2: room.ceilingAreaM2,
           ceiling_height_m: room.ceilingHeightM,
+          door_count: room.doorCount,
+          window_count: room.windowCount,
         },
         confidenceScore: room.confidenceScore,
         floor: room.floor,
         roomName: room.name,
       })),
-    };
+      ...(local.openings ?? []).map((opening) => ({
+        type: opening.type,
+        geometry: { bbox: opening.bbox },
+        dimensions: {
+          width_m: opening.widthM,
+          height_m: opening.heightM,
+        },
+        confidenceScore: opening.confidenceScore,
+        floor: 1,
+        roomName: opening.roomName,
+      })),
+    ],
+  };
+}
+
+export async function analyzePlan(filePath: string, mime: string): Promise<PlanAnalysisResult> {
+  const { isCadPlanName } = await import("@/lib/plans/fileKind");
+  if (!config.claudeApiKey || config.visionTestMode || isCadPlanName(filePath, mime)) {
+    return analyzePlanLocally(filePath, mime);
   }
 
   const fileBlocks = await prepareVisionContent(filePath, mime);

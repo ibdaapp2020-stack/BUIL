@@ -70,6 +70,16 @@ export interface StoredJob {
       bbox: [number, number, number, number];
       roomType: string;
       confidenceScore: number;
+      doorCount?: number;
+      windowCount?: number;
+    }>;
+    openings?: Array<{
+      type: "door" | "window";
+      roomName?: string;
+      bbox: [number, number, number, number];
+      widthM?: number;
+      heightM?: number;
+      confidenceScore: number;
     }>;
   } | null;
 }

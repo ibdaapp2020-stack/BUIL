@@ -8,6 +8,7 @@ import { routes, type ProjectTab } from "@/config/routes";
 import { TradeTab } from "@/features/projects/screens/trade-tab";
 import { isWorkTrade } from "@/lib/trades/work-trades";
 import { BoqTab } from "@/features/projects/screens/boq-tab";
+import { EngineeringTab } from "@/features/projects/screens/engineering-tab";
 import { ExportTab } from "@/features/projects/screens/export-tab";
 import { OverviewTab } from "@/features/projects/screens/overview-tab";
 import { PlanTab } from "@/features/projects/screens/plan-tab";
@@ -19,13 +20,14 @@ import { useI18n } from "@/hooks/use-i18n";
 import { getRepository } from "@/repositories";
 import { toast } from "@/store/toast-store";
 
-const TABS: { id: ProjectTab; label: "worksTab" | "plansSection" | "rooms" | "model3d" | "elements" | "boq" | "reports" }[] = [
+const TABS: { id: ProjectTab; label: "worksTab" | "plansSection" | "rooms" | "model3d" | "elements" | "boq" | "engineeringTab" | "reports" }[] = [
   { id: "overview", label: "worksTab" },
   { id: "plans", label: "plansSection" },
   { id: "model", label: "model3d" },
   { id: "rooms", label: "rooms" },
   { id: "elements", label: "elements" },
   { id: "boq", label: "boq" },
+  { id: "engineering", label: "engineeringTab" },
   { id: "reports", label: "reports" },
 ];
 
@@ -139,6 +141,7 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
       {!activeTrade && tab === "model" && <ModelTab rooms={workspace.modelRooms} />}
       {!activeTrade && tab === "elements" && workspace.planId && <PlanViewer projectId={projectId} planId={workspace.planId} />}
       {!activeTrade && tab === "elements" && !workspace.planId && <p className="text-sm text-muted">{t("noElementsYet")}</p>}
+      {!activeTrade && tab === "engineering" && <EngineeringTab rooms={workspace.rooms} />}
       {!activeTrade && tab === "boq" && (
         <BoqTab
           response={workspace.boq}

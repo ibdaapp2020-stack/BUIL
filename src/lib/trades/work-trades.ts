@@ -9,7 +9,7 @@ export const TRADE_ITEM_KEYS: Record<WorkTrade, string[]> = {
   gypsum: ["gypsum_ceiling", "gypsum_walls"],
   paint: ["paint", "plaster"],
   steel: ["steel_roof", "steel_beams", "steel_columns", "mamad_steel"],
-  concrete: ["concrete_slab", "concrete_columns", "concrete_beams"],
+  concrete: ["concrete_slab", "concrete_columns", "concrete_beams", "concrete_mamad"],
   blocks: ["block15", "block20"],
   aluminum: ["windows"],
   doors: ["doors"],

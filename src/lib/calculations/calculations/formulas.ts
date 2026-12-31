@@ -29,6 +29,17 @@ export function calcConcreteSlab(roomArea: number, slabThickness?: number, rules
   return roomArea * thickness;
 }
 
+/** Reinforced concrete volume for mamad walls. */
+export function calcMamadConcrete(wallArea: number, rules: EngineeringRulesConfig): number {
+  if (!Number.isFinite(wallArea) || wallArea <= 0) return 0;
+  return wallArea * rules.mamad.wall_thickness;
+}
+
+function blockWallAreaM2(room: RoomInput): number {
+  if (room.isMamad) return 0;
+  return Math.max(0, room.wallAreaM2 - (room.mamadSharedWallAreaM2 ?? 0));
+}
+
 /** Concrete columns volume m³ */
 export function calcConcreteColumns(
   numColumns: number,
@@ -119,16 +130,18 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
   const results: CalculationResult[] = [];
   const ceiling = room.ceilingAreaM2 ?? room.areaM2;
   const openings = room.openingsAreaM2 ?? 0;
+  const masonryWallArea = blockWallAreaM2(room);
 
-  if (room.wallAreaM2 > 0 && !room.isExternal) {
-    results.push(line('block15', calcBlock15Internal(room.wallAreaM2, rules)));
+  if (masonryWallArea > 0 && !room.isExternal) {
+    results.push(line('block15', calcBlock15Internal(masonryWallArea, rules)));
   }
 
-  if (room.wallAreaM2 > 0 && room.isExternal) {
-    results.push(line('block20', calcBlock20External(room.wallAreaM2, rules)));
+  if (masonryWallArea > 0 && room.isExternal) {
+    results.push(line('block20', calcBlock20External(masonryWallArea, rules)));
   }
 
   if (room.isMamad && room.wallAreaM2 > 0) {
+    results.push(line('concrete_mamad', applyContingency(round4(calcMamadConcrete(room.wallAreaM2, rules)), rules)));
     results.push(
       line('mamad_steel', applyContingency(round2(room.wallAreaM2 * rules.mamad.steel_ratio), rules))
     );
@@ -136,7 +149,7 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
 
   const slabThickness =
     room.slabThicknessM ??
-    (room.isExternal ? 0.05 : undefined);
+    (room.isMamad ? rules.mamad.wall_thickness : room.isExternal ? 0.05 : undefined);
   const slabVol = calcConcreteSlab(room.areaM2, slabThickness, rules);
   results.push(line('concrete_slab', applyContingency(round4(slabVol), rules)));
 
@@ -173,7 +186,7 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
     results.push(line('plaster', round2(calcPlaster(room.wallAreaM2, rules))));
   }
 
-  if (!room.isExternal && ceiling > 0) {
+  if (!room.isExternal && !room.isMamad && ceiling > 0) {
     results.push(line('gypsum_ceiling', calcGypsumBoards(ceiling, rules)));
   }
 

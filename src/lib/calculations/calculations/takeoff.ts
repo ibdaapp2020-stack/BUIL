@@ -6,8 +6,9 @@ import type {
   TakeoffLine,
   TakeoffRoom,
 } from "../types";
-import { reconcileDoorCount } from "./door-counting";
+import { dedupeDoors, reconcileDoorCount } from "./door-counting";
 import { calculateRoomQuantities } from "./formulas";
+import { mamadSharedWallAreaM2, roomPlanBox, type PlanBox } from "./mamad-walls";
 import { inferRoomFlags } from "./room-metrics";
 import { buildRoomInput, type VisionElementRow } from "./room-input";
 
@@ -129,13 +130,32 @@ export function buildProjectTakeoff(
 
   const aggregated = new Map<string, TakeoffLine>();
   const breakdown: TakeoffBreakdownLine[] = [];
-
-  for (const room of roomsToProcess) {
+  const prepared = roomsToProcess.flatMap((room) => {
     const roomElements = room.id ? (byRoomId.get(room.id) ?? []) : [];
     const input = withExplicitMeasures(room, roomElements);
-    if (!Number.isFinite(input.areaM2) || input.areaM2 <= 0) continue;
+    if (!Number.isFinite(input.areaM2) || input.areaM2 <= 0) return [];
+    return [{ room, input, box: roomPlanBox(room) }];
+  });
+  const mamadBoxes = prepared.flatMap((item) => (item.input.isMamad && item.box ? [item.box] : [])) as PlanBox[];
+
+  for (const { room, input, box } of prepared) {
+    if (!input.isMamad) {
+      input.mamadSharedWallAreaM2 = mamadSharedWallAreaM2(input.wallAreaM2, box, mamadBoxes);
+    }
     for (const line of calculateRoomQuantities(input, rules)) {
-      if (line.itemKey === "doors") continue;
+      if (line.itemKey === "doors" || line.itemKey === "windows") {
+        if (line.itemKey === "windows") {
+          breakdown.push({
+            roomId: room.id,
+            floorNo: input.floorNo,
+            itemKey: line.itemKey,
+            description: line.description,
+            unit: line.unit,
+            quantity: line.quantity,
+          });
+        }
+        continue;
+      }
       breakdown.push({
         roomId: room.id,
         floorNo: input.floorNo,
@@ -159,18 +179,45 @@ export function buildProjectTakeoff(
       isStorage: room.isStorage || flags.isStorage,
     };
   });
-  const doorDecision = reconcileDoorCount(
-    elementRows.filter((row) => row.type === "door"),
-    roomFlags,
-  );
-  if (doorDecision.count > 0) {
+  const doorElements = elementRows.filter((row) => row.type === "door");
+  const countedDoors = roomsToProcess.reduce((sum, room) => sum + (room.doorCount ?? 0), 0);
+  const hasRoomDoorCounts = roomsToProcess.some((room) => (room.doorCount ?? 0) > 0);
+  const doorDecision = reconcileDoorCount(doorElements, roomFlags);
+  const doorCount =
+    doorElements.length > 0
+      ? dedupeDoors(doorElements).length
+      : hasRoomDoorCounts
+        ? countedDoors
+        : doorDecision.count;
+  if (doorCount > 0) {
     aggregated.set("doors", {
       itemKey: "doors",
       description: boqDescription("doors", "en"),
       descriptionHe: boqDescription("doors", "he"),
       unit: boqUnit("doors", "he"),
-      quantity: doorDecision.count,
+      quantity: doorCount,
     });
+  }
+
+  const windowElements = elementRows.filter((row) => row.type === "window");
+  const countedWindows = roomsToProcess.reduce((sum, room) => sum + (room.windowCount ?? 0), 0);
+  const hasRoomWindowCounts = roomsToProcess.some((room) => (room.windowCount ?? 0) > 0);
+  const windowCount =
+    windowElements.length > 0
+      ? dedupeDoors(windowElements).length
+      : hasRoomWindowCounts
+        ? countedWindows
+        : aggregated.get("windows")?.quantity ?? 0;
+  if (windowCount > 0) {
+    aggregated.set("windows", {
+      itemKey: "windows",
+      description: boqDescription("windows", "en"),
+      descriptionHe: boqDescription("windows", "he"),
+      unit: boqUnit("windows", "he"),
+      quantity: windowCount,
+    });
+  } else {
+    aggregated.delete("windows");
   }
 
   const order = Object.keys(BOQ_DESCRIPTIONS);

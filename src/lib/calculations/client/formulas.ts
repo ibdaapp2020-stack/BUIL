@@ -6,6 +6,7 @@ export {
   calcConcreteBeams,
   calcConcreteColumns,
   calcConcreteSlab,
+  calcMamadConcrete,
   calcExcavation,
   calcFloorTiles,
   calcGypsumBoards,

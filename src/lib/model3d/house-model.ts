@@ -1,13 +1,15 @@
 import { extractBbox } from "@/utils/floor-plan";
 import { roomColor } from "@/utils/boq";
 import type { Plan, Room } from "@/types/domain";
-import { BLOCK_TYPES, DEFAULT_BLOCK_PALETTE, type BlockKind, type BlockPalette } from "@/lib/model3d/block-types";
+import { BLOCK_TYPES, DEFAULT_BLOCK_KIND, type BlockKind } from "@/lib/model3d/block-types";
 import { geometryPlanId } from "@/lib/trades/work-trades";
 
 export const BLOCK_LENGTH_M = 0.4;
 export const BLOCK_HEIGHT_M = 0.2;
 export const INTERNAL_THICKNESS_M = 0.15;
 export const EXTERNAL_THICKNESS_M = 0.2;
+export const MAMAD_THICKNESS_M = 0.25;
+export const MAMAD_CONCRETE_COLOR = "#9ca3af";
 export const DOOR_WIDTH_M = 0.9;
 export const DOOR_HEIGHT_M = 2.1;
 export const WINDOW_WIDTH_M = 1.2;
@@ -24,6 +26,9 @@ export interface HouseRoom {
   height: number;
   color: string;
   external: boolean;
+  mamad: boolean;
+  doorCount: number;
+  windowCount: number;
 }
 
 export interface WallSegment {
@@ -32,6 +37,7 @@ export interface WallSegment {
   start: number;
   end: number;
   external: boolean;
+  mamad: boolean;
   thickness: number;
   openings: Array<{ start: number; end: number; bottom: number; top: number }>;
 }
@@ -58,6 +64,7 @@ export interface WallSolid {
   top: number;
   thickness: number;
   color: string;
+  mamad: boolean;
 }
 
 export interface HouseModel {
@@ -79,6 +86,7 @@ export interface WallDetails {
   grossAreaM2: number;
   openingsAreaM2: number;
   netAreaM2: number;
+  mamad: boolean;
   blockKind: BlockKind;
   doorCount: number;
   windowCount: number;
@@ -182,7 +190,7 @@ function resolveRoomOverlaps(rooms: HouseRoom[]): void {
   }
 }
 
-function snapAdjacentRooms(rooms: HouseRoom[], maxGap = 2.2): void {
+function snapAdjacentRooms(rooms: HouseRoom[], maxGap = 0.7): void {
   for (let pass = 0; pass < 10; pass += 1) {
     for (let i = 0; i < rooms.length; i += 1) {
       for (let j = i + 1; j < rooms.length; j += 1) {
@@ -255,6 +263,7 @@ function addSegment(
     end: b,
     external,
     thickness: external ? EXTERNAL_THICKNESS_M : INTERNAL_THICKNESS_M,
+    mamad: false,
     openings: [],
   });
 }
@@ -283,8 +292,9 @@ function wallsTouching(room: HouseRoom, walls: WallSegment[]): WallSegment[] {
 function markSharedWalls(rooms: HouseRoom[], walls: WallSegment[]): void {
   for (const wall of walls) {
     const touching = rooms.filter((room) => wallsTouching(room, [wall]).length > 0);
+    wall.mamad = touching.some((room) => room.mamad);
     wall.external = touching.length <= 1 || touching.every((room) => room.external);
-    wall.thickness = wall.external ? EXTERNAL_THICKNESS_M : INTERNAL_THICKNESS_M;
+    wall.thickness = wall.mamad ? MAMAD_THICKNESS_M : wall.external ? EXTERNAL_THICKNESS_M : INTERNAL_THICKNESS_M;
   }
 }
 
@@ -294,11 +304,13 @@ function addOpening(
   width: number,
   bottom: number,
   top: number,
+  slot = 0,
+  slots = 1,
 ): void {
   const span = roomSpan(room, wall);
   const from = Math.max(wall.start, span.start);
   const to = Math.min(wall.end, span.end);
-  const mid = (from + to) / 2;
+  const mid = from + ((slot + 1) / (slots + 1)) * (to - from);
   const half = Math.min(width, to - from - 0.2) / 2;
   if (half <= 0.3) return;
   const start = mid - half;
@@ -312,20 +324,28 @@ function addOpening(
 function addOpenings(rooms: HouseRoom[], walls: WallSegment[]): void {
   for (const room of rooms) {
     const candidates = wallsTouching(room, walls).sort((a, b) => b.end - b.start - (a.end - a.start));
-    const doorWall = candidates.find((wall) => !wall.external) ?? candidates[0];
-    if (doorWall && !room.external) {
-      addOpening(doorWall, room, DOOR_WIDTH_M, 0, Math.min(DOOR_HEIGHT_M, room.height));
+    const doorWalls = candidates.filter((wall) => !wall.external);
+    const windowWalls = candidates.filter((wall) => wall.external);
+    for (let i = 0; i < room.doorCount; i += 1) {
+      const doorWall = doorWalls[i % Math.max(doorWalls.length, 1)] ?? candidates[0];
+      if (doorWall && !room.external) {
+        addOpening(doorWall, room, DOOR_WIDTH_M, 0, Math.min(DOOR_HEIGHT_M, room.height), i, room.doorCount);
+      }
     }
     if (room.external) continue;
-    const windowWall = candidates.find((wall) => wall.external && wall !== doorWall) ?? candidates.find((wall) => wall.external);
-    if (windowWall) {
-      addOpening(
-        windowWall,
-        room,
-        WINDOW_WIDTH_M,
-        WINDOW_SILL_M,
-        Math.min(room.height - 0.15, WINDOW_SILL_M + WINDOW_HEIGHT_M),
-      );
+    for (let i = 0; i < room.windowCount; i += 1) {
+      const windowWall = windowWalls[i % Math.max(windowWalls.length, 1)] ?? candidates.find((wall) => wall.external);
+      if (windowWall) {
+        addOpening(
+          windowWall,
+          room,
+          WINDOW_WIDTH_M,
+          WINDOW_SILL_M,
+          Math.min(room.height - 0.15, WINDOW_SILL_M + WINDOW_HEIGHT_M),
+          i,
+          room.windowCount,
+        );
+      }
     }
   }
 }
@@ -361,10 +381,11 @@ function clipBlockAgainstOpenings(piece: BlockPiece, openings: WallSegment["open
   return openings.reduce((pieces, opening) => pieces.flatMap((item) => clipPieceAgainstOpening(item, opening)), [piece]);
 }
 
-function buildBlocks(walls: WallSegment[], height: number, palette: BlockPalette): BlockInstance[] {
+function buildBlocks(walls: WallSegment[], height: number, kind: BlockKind): BlockInstance[] {
   const blocks: BlockInstance[] = [];
   for (const wall of walls) {
-    const spec = BLOCK_TYPES[wall.external ? palette.external : palette.internal];
+    if (wall.mamad) continue;
+    const spec = BLOCK_TYPES[kind];
     const rows = Math.max(1, Math.round(height / spec.heightM));
     const rowHeight = height / rows;
     for (let row = 0; row < rows; row += 1) {
@@ -399,10 +420,10 @@ function buildBlocks(walls: WallSegment[], height: number, palette: BlockPalette
   return blocks;
 }
 
-function buildSolids(walls: WallSegment[], height: number, palette: BlockPalette): WallSolid[] {
+function buildSolids(walls: WallSegment[], height: number, kind: BlockKind): WallSolid[] {
   const solids: WallSolid[] = [];
   for (const wall of walls) {
-    const spec = BLOCK_TYPES[wall.external ? palette.external : palette.internal];
+    const spec = BLOCK_TYPES[kind];
     const color = spec.mortar;
     const openings = [...wall.openings].sort((a, b) => a.start - b.start);
     let cursor = wall.start;
@@ -415,8 +436,9 @@ function buildSolids(walls: WallSegment[], height: number, palette: BlockPalette
         end,
         bottom,
         top,
-        thickness: Math.max(0.08, wall.thickness - 0.03),
-        color,
+        thickness: wall.mamad ? wall.thickness : Math.max(0.08, wall.thickness - 0.03),
+        color: wall.mamad ? MAMAD_CONCRETE_COLOR : color,
+        mamad: wall.mamad,
       });
     };
     for (const opening of openings) {
@@ -430,7 +452,7 @@ function buildSolids(walls: WallSegment[], height: number, palette: BlockPalette
   return solids;
 }
 
-export function buildHouseModel(rooms: Room[], palette: BlockPalette = DEFAULT_BLOCK_PALETTE): HouseModel | null {
+export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_KIND): HouseModel | null {
   const usable = usableRooms(rooms);
   if (usable.length === 0) return null;
   const scale = metersPerPercent(usable);
@@ -446,6 +468,9 @@ export function buildHouseModel(rooms: Room[], palette: BlockPalette = DEFAULT_B
     height: ceilingOf(room),
     color: roomColor(room.name, typeof room.dimensions?.room_type === "string" ? room.dimensions.room_type : null),
     external: Boolean(room.isExternal),
+    mamad: Boolean(room.isMamad) || /ממ"ד|ממד|mamad/i.test(room.name),
+    doorCount: room.doorCount ?? (room.isExternal ? 0 : 1),
+    windowCount: room.windowCount ?? (room.isExternal ? 0 : 1),
   }));
   snapAdjacentRooms(houseRooms);
   resolveRoomOverlaps(houseRooms);
@@ -473,8 +498,8 @@ export function buildHouseModel(rooms: Room[], palette: BlockPalette = DEFAULT_B
   return {
     rooms: houseRooms,
     walls,
-    blocks: buildBlocks(walls, height, palette),
-    solids: buildSolids(walls, height, palette),
+    blocks: buildBlocks(walls, height, kind),
+    solids: buildSolids(walls, height, kind),
     width,
     depth,
     height,
@@ -544,7 +569,7 @@ export function wallAtPoint(model: HouseModel, x: number, y: number, z: number):
 export function describeWall(
   model: HouseModel,
   wall: WallSegment,
-  palette: BlockPalette = DEFAULT_BLOCK_PALETTE,
+  kind: BlockKind = DEFAULT_BLOCK_KIND,
 ): WallDetails {
   const lengthM = wall.end - wall.start;
   const heightM = model.height;
@@ -555,13 +580,14 @@ export function describeWall(
   const grossAreaM2 = lengthM * heightM;
   return {
     external: wall.external,
+    mamad: wall.mamad,
     lengthM,
     heightM,
     thicknessM: wall.thickness,
     grossAreaM2,
     openingsAreaM2,
     netAreaM2: Math.max(0, grossAreaM2 - openingsAreaM2),
-    blockKind: wall.external ? palette.external : palette.internal,
+    blockKind: kind,
     doorCount: wall.openings.filter((opening) => opening.bottom <= 0.2).length,
     windowCount: wall.openings.filter((opening) => opening.bottom > 0.2).length,
     roomNames: model.rooms.filter((room) => wallsTouching(room, [wall]).length > 0).map((room) => room.name),

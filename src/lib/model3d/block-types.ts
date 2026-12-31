@@ -11,15 +11,7 @@ export interface BlockTypeSpec {
   roughness: number;
 }
 
-export interface BlockPalette {
-  internal: BlockKind;
-  external: BlockKind;
-}
-
-export const DEFAULT_BLOCK_PALETTE: BlockPalette = {
-  internal: "concrete",
-  external: "pumice",
-};
+export const DEFAULT_BLOCK_KIND: BlockKind = "concrete";
 
 export const BLOCK_TYPES: Record<BlockKind, BlockTypeSpec> = {
   gypsum: {

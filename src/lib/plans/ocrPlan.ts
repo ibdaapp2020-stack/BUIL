@@ -1,4 +1,4 @@
-import { createWorker, type Worker } from "tesseract.js";
+import { createWorker, PSM, type Worker } from "tesseract.js";
 import sharp from "sharp";
 import os from "os";
 import path from "path";
@@ -12,7 +12,10 @@ async function getWorker(): Promise<Worker> {
       const worker = await createWorker("heb+eng", 1, {
         cachePath: path.join(os.tmpdir(), "kammut-tess"),
       });
-      await worker.setParameters({ user_defined_dpi: "200" });
+      await worker.setParameters({
+        user_defined_dpi: "300",
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+      });
       return worker;
     })().catch((error) => {
       workerPromise = null;
@@ -67,19 +70,135 @@ export async function ocrCrop(png: Buffer, box: { minX: number; minY: number; ma
     .normalize()
     .png()
     .toBuffer();
-  const result = await ocrImage(crop, "heb+eng");
-  return result.text;
+  const worker = await getWorker();
+  await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, user_defined_dpi: "300" });
+  try {
+    const result = await worker.recognize(crop, {}, { text: true, blocks: true });
+    return result.data.text ?? "";
+  } finally {
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: "300" });
+  }
+}
+
+export async function ocrCropWords(
+  png: Buffer,
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+): Promise<OcrWord[]> {
+  const result = await ocrPlanLabels(png, box);
+  return result.words;
+}
+
+export async function ocrPlanLabels(
+  png: Buffer,
+  crop?: { minX: number; minY: number; maxX: number; maxY: number },
+): Promise<{ text: string; words: OcrWord[] }> {
+  const meta = await sharp(png).metadata();
+  const pageW = meta.width ?? 1;
+  const pageH = meta.height ?? 1;
+  const left = Math.max(0, Math.min(crop?.minX ?? 0, pageW - 1));
+  const top = Math.max(0, Math.min(crop?.minY ?? 0, pageH - 1));
+  const width = Math.max(1, Math.min((crop?.maxX ?? pageW - 1) - left + 1, pageW - left));
+  const height = Math.max(1, Math.min((crop?.maxY ?? pageH - 1) - top + 1, pageH - top));
+  const scale = width < 1400 ? 2 : 1.5;
+  const prepared = await sharp(png)
+    .extract({ left, top, width, height })
+    .grayscale()
+    .normalize()
+    .resize({ width: Math.round(width * scale) })
+    .png()
+    .toBuffer();
+  const result = await ocrImage(prepared, "heb+eng");
+  return {
+    text: result.text,
+    words: result.words.map((word) => ({
+      ...word,
+      x: left + word.x / scale,
+      y: top + word.y / scale,
+      w: word.w / scale,
+      h: word.h / scale,
+    })),
+  };
+}
+
+let engWorkerPromise: Promise<Worker> | null = null;
+
+async function getEngWorker(): Promise<Worker> {
+  if (!engWorkerPromise) {
+    engWorkerPromise = (async () => {
+      const worker = await createWorker("eng", 1, {
+        cachePath: path.join(os.tmpdir(), "kammut-tess"),
+      });
+      await worker.setParameters({
+        user_defined_dpi: "200",
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+      });
+      return worker;
+    })().catch((error) => {
+      engWorkerPromise = null;
+      throw error;
+    });
+  }
+  return engWorkerPromise;
 }
 
 export async function ocrImage(png: Buffer, langs: "heb+eng" | "eng" = "heb+eng"): Promise<{ text: string; words: OcrWord[] }> {
-  const worker = langs === "heb+eng" ? await getWorker() : await createWorker("eng", 1, { cachePath: path.join(os.tmpdir(), "kammut-tess") });
-  try {
-    if (langs === "eng") await worker.setParameters({ user_defined_dpi: "200" });
-    const result = await worker.recognize(png, {}, { text: true, blocks: true });
-    return { text: result.data.text ?? "", words: wordsFromResult(result.data) };
-  } finally {
-    if (langs === "eng") await worker.terminate();
-  }
+  const worker = langs === "heb+eng" ? await getWorker() : await getEngWorker();
+  const result = await worker.recognize(png, {}, { text: true, blocks: true });
+  return { text: result.data.text ?? "", words: wordsFromResult(result.data) };
+}
+
+function scaleWord(word: OcrWord, scale: number, dx = 0, dy = 0): OcrWord {
+  return {
+    ...word,
+    x: dx + word.x / scale,
+    y: dy + word.y / scale,
+    w: word.w / scale,
+    h: word.h / scale,
+  };
+}
+
+/** OCR red plan dimensions in both reading directions so vertical sizes are kept. */
+export async function ocrDimensionWords(png: Buffer): Promise<{ text: string; words: OcrWord[] }> {
+  const mask = await redDimensionMask(png);
+  const meta = await sharp(mask).metadata();
+  const maskW = meta.width ?? 1;
+  const maskH = meta.height ?? 1;
+  const rightLeft = Math.round(maskW * 0.52);
+  const horizontal = await ocrImage(mask, "eng");
+  const rotatedMask = await sharp(mask).rotate(90).png().toBuffer();
+  const rotated = await ocrImage(rotatedMask, "eng");
+  const right = await sharp(mask)
+    .extract({
+      left: rightLeft,
+      top: 0,
+      width: Math.max(32, maskW - rightLeft),
+      height: maskH,
+    })
+    .rotate(90)
+    .png()
+    .toBuffer();
+  const rightRotated = await ocrImage(right, "eng");
+  const mapRotated = (word: OcrWord, dx = 0): OcrWord => {
+    const cx = word.x + word.w / 2;
+    const cy = word.y + word.h / 2;
+    return {
+      text: word.text,
+      confidence: word.confidence,
+      x: dx + cy / 2 - word.h / 4,
+      y: (maskH - cx) / 2 - word.w / 4,
+      w: Math.max(8, word.h / 2),
+      h: Math.max(8, word.w / 2),
+    };
+  };
+  const words = [
+    ...horizontal.words.map((word) => scaleWord(word, 2)),
+    ...rotated.words.map((word) => mapRotated(word)),
+    ...rightRotated.words.map((word) => mapRotated(word, rightLeft / 2)),
+  ];
+  return {
+    text: `${horizontal.text}\n${rotated.text}\n${rightRotated.text}`,
+    words,
+  };
 }
 
 /** Keep red dimension ink and drop walls so measurements OCR more reliably. */
@@ -100,10 +219,16 @@ export async function redDimensionMask(png: Buffer): Promise<Buffer> {
 }
 
 export async function terminateOcr(): Promise<void> {
-  if (!workerPromise) return;
-  const worker = await workerPromise.catch(() => null);
-  workerPromise = null;
-  if (worker) await worker.terminate();
+  if (workerPromise) {
+    const worker = await workerPromise.catch(() => null);
+    workerPromise = null;
+    if (worker) await worker.terminate();
+  }
+  if (engWorkerPromise) {
+    const worker = await engWorkerPromise.catch(() => null);
+    engWorkerPromise = null;
+    if (worker) await worker.terminate();
+  }
 }
 
 export function parseDimensionCm(text: string): number | null {

@@ -25,20 +25,20 @@ describe("house 3d model", () => {
     expect(canWalkTo(model!, model!.spawn.x, model!.spawn.z)).toBe(true);
     expect(Number.isFinite(model!.spawn.yaw)).toBe(true);
     expect(model?.walls.some((wall) => !wall.external)).toBe(true);
-    expect(model?.blocks.some((block) => block.kind === "concrete")).toBe(true);
-    expect(model?.blocks.some((block) => block.kind === "pumice")).toBe(true);
+    expect(model?.blocks.every((block) => block.kind === "concrete")).toBe(true);
   });
 
-  it("uses gypsum block sizes on internal walls when that type is selected", () => {
+  it("uses the same selected block type on every wall", () => {
     const model = buildHouseModel(
       [
         room({ id: "a", name: "סלון", bbox: [10, 10, 40, 40], areaM2: 18 }),
         room({ id: "b", name: "מטבח", bbox: [40, 10, 62, 36], areaM2: 12 }),
       ],
-      { internal: "gypsum", external: "aac" },
+      "gypsum",
     );
-    expect(model?.blocks.some((block) => block.kind === "gypsum" && block.height > 0.22)).toBe(true);
-    expect(model?.blocks.some((block) => block.kind === "aac")).toBe(true);
+    expect(model?.blocks.length).toBeGreaterThan(0);
+    expect(model?.blocks.every((block) => block.kind === "gypsum")).toBe(true);
+    expect(model?.blocks.some((block) => block.height > 0.22)).toBe(true);
   });
 
   it("cuts blocks to the window and door openings", () => {
@@ -90,10 +90,34 @@ describe("house 3d model", () => {
     expect(details.lengthM).toBeGreaterThan(1);
     expect(details.thicknessM).toBe(0.2);
     expect(details.heightM).toBe(2.4);
-    expect(details.blockKind).toBe("pumice");
+    expect(details.blockKind).toBe("concrete");
     expect(details.roomNames.length).toBeGreaterThan(0);
     expect(describeWall(model!, interior!).thicknessM).toBe(0.15);
     expect(describeWall(model!, interior!).blockKind).toBe("concrete");
+  });
+
+  it("builds mamad walls as concrete without blocks", () => {
+    const model = buildHouseModel([
+      room({ id: "a", name: "סלון", bbox: [10, 10, 50, 42], areaM2: 22 }),
+      room({ id: "m", name: 'ממ"ד', bbox: [50, 10, 74, 36], areaM2: 12, isMamad: true }),
+    ]);
+    expect(model).not.toBeNull();
+    const mamadWalls = model!.walls.filter((wall) => wall.mamad);
+    expect(mamadWalls.length).toBeGreaterThan(0);
+    expect(mamadWalls.every((wall) => wall.thickness === 0.25)).toBe(true);
+    expect(model!.solids.some((solid) => solid.mamad)).toBe(true);
+    for (const wall of mamadWalls) {
+      for (const block of model!.blocks) {
+        const across = wall.axis === "x" ? block.z : block.x;
+        const along = wall.axis === "x" ? block.x : block.z;
+        const onWall =
+          Math.abs(across - wall.fixed) <= 0.08 && along > wall.start + 0.12 && along < wall.end - 0.12;
+        expect(onWall).toBe(false);
+      }
+    }
+    const details = describeWall(model!, mamadWalls[0]!);
+    expect(details.mamad).toBe(true);
+    expect(details.thicknessM).toBe(0.25);
   });
 
   it("prefers the latest architectural plan over a gypsum ceiling plan", () => {

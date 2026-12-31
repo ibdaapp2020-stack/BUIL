@@ -32,7 +32,7 @@ export function inferRoomFlags(name: string, roomType?: string | null): RoomFlag
     t === 'balcony' || /מרפסת|מרפס|גג|balcon|patio/i.test(n);
   const isMamad = t === 'mamad' || /ממ"ד|ממד|mamad/i.test(n);
   const isKitchen = t === 'kitchen' || /מטבח|kitchen/i.test(n);
-  const isStorage = t === 'storage' || /מחסן|storage|ארון/i.test(n);
+  const isStorage = t === 'storage' || /מחסן|storage|ארונות|ארון/i.test(n);
   const isHall =
     t === 'hall' ||
     /מעבר|מעברים|מסדרון|לובי|פרוזדור|hall|corridor|lobby|passage/i.test(n);

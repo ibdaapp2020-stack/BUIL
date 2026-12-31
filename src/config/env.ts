@@ -1,5 +1,5 @@
 export const MAX_UPLOAD_FILES = 16;
-export const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "dwg"] as const;
+export const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "dwg", "dxf", "ifc"] as const;
 
 export type DataMode = "mock" | "local" | "live" | "firebase";
 
@@ -42,6 +42,8 @@ export function isAllowedPlanFile(name: string): boolean {
 export function detectFileType(mime: string, name: string): string {
   const ext = fileExtension(name);
   if (ext === "dwg") return "dwg";
+  if (ext === "dxf") return "dxf";
+  if (ext === "ifc") return "ifc";
   if (ext === "pdf" || mime.includes("pdf")) return "pdf";
   if (mime.startsWith("image/") || ["png", "jpg", "jpeg"].includes(ext)) return "image";
   return ext || "file";

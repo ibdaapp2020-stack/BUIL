@@ -125,7 +125,8 @@ export function buildRoomInput(room: RoomRow, elements: VisionElementRow[] = [])
   const widthM = parseFloat(String(dims.width_m ?? 0));
   const ceilingHeightM = parseFloat(String(dims.ceiling_height_m ?? 0)) || undefined;
   const measuredArea = lengthM > 0 && widthM > 0 ? lengthM * widthM : 0;
-  const areaM2 = measuredArea > 0 ? measuredArea : parseFloat(String(room.areaM2 ?? dims.area_m2 ?? 0)) || 0;
+  const storedArea = parseFloat(String(room.areaM2 ?? dims.area_m2 ?? 0)) || 0;
+  const areaM2 = storedArea > 0 ? storedArea : measuredArea;
   const wallFromPlan = parseFloat(String(dims.wall_area_m2 ?? 0));
   const aspect =
     lengthM > 0 && widthM > 0 ? Math.max(lengthM, widthM) / Math.min(lengthM, widthM) : undefined;
@@ -155,6 +156,16 @@ export function buildRoomInput(room: RoomRow, elements: VisionElementRow[] = [])
     isHall: flags.isHall,
     wallFinish: dims.wall_finish === 'gypsum' ? 'gypsum' : 'plaster',
   };
+
+  const doorCount = dims.door_count;
+  const windowCount = dims.window_count;
+  if (doorCount != null && Number.isFinite(Number(doorCount))) {
+    base.doorCount = Number(doorCount);
+    base.doorCountSource = 'vision';
+  }
+  if (windowCount != null && Number.isFinite(Number(windowCount))) {
+    base.windowCount = Number(windowCount);
+  }
 
   return applyElementsToRoomInput(base, elements);
 }

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.dwg']);
+const ALLOWED_EXTENSIONS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.dwg', '.dxf', '.ifc']);
 
 export type UploadAccessError = 'TRAVERSAL' | 'OUTSIDE' | 'MISSING' | 'TYPE' | 'SIZE';
 

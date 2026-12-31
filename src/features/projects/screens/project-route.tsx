@@ -37,13 +37,14 @@ function ProjectRouteInner({ tab, trade }: { tab: ProjectTab; trade?: string }) 
 
 function tabLabel(
   tab: ProjectTab,
-  t: (key: "worksTab" | "plansSection" | "rooms" | "model3d" | "elements" | "boq" | "reports") => string,
+  t: (key: "worksTab" | "plansSection" | "rooms" | "model3d" | "elements" | "boq" | "engineeringTab" | "reports") => string,
 ) {
   if (tab === "plans") return t("plansSection");
   if (tab === "rooms") return t("rooms");
   if (tab === "model") return t("model3d");
   if (tab === "elements") return t("elements");
   if (tab === "boq") return t("boq");
+  if (tab === "engineering") return t("engineeringTab");
   if (tab === "reports") return t("reports");
   return t("worksTab");
 }

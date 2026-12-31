@@ -282,6 +282,7 @@ export interface RoomInput {
   isKitchen?: boolean;
   isStorage?: boolean;
   isHall?: boolean;
+  mamadSharedWallAreaM2?: number;
   doorCount?: number;
   doorCountSource?: "vision" | "estimated" | "reconciled";
   windowCount?: number;

@@ -29,4 +29,15 @@ describe('roomMetrics', () => {
     expect(input.wallAreaM2).toBeGreaterThan(20);
     expect(input.isKitchen).toBe(true);
   });
+
+  test('buildRoomInput keeps the measured room area from the plan', () => {
+    const input = buildRoomInput({
+      id: '2',
+      floorNo: 1,
+      name: 'ח. שינה',
+      areaM2: '11.66',
+      dimensions: { length_m: 4.2, width_m: 3.4, room_type: 'bedroom' },
+    });
+    expect(input.areaM2).toBeCloseTo(11.66);
+  });
 });

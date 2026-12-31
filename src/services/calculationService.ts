@@ -7,6 +7,13 @@ import { generalRoomLabel, localizeBoqLine, type BoqLang } from "@/lib/calculati
 import type { EngineeringRulesConfig } from "@/types/server";
 import { buildProjectTakeoff, indexPreservedPrices, preservedUnitPrice } from "@/lib/calculations";
 
+function countFromDims(dimensions: unknown, key: "door_count" | "window_count"): number | undefined {
+  const value = (dimensions as Record<string, unknown> | null)?.[key];
+  if (value == null || value === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 export async function getEngineeringRules(code: string): Promise<EngineeringRulesConfig> {
   const [row] = await db.select().from(engineeringRules).where(eq(engineeringRules.code, code)).limit(1);
   if (row?.jsonConfig) {
@@ -65,13 +72,14 @@ export async function runProjectCalculations(
 ): Promise<{ itemCount: number; roomCount: number }> {
   const rules = await getEngineeringRules(engineeringCode);
 
-  // Aggregate ALL plans (multi-file residential building = one BOQ)
   const planRows = await db
     .select()
     .from(plans)
     .where(eq(plans.projectId, projectId))
     .orderBy(desc(plans.createdAt));
-  const planIds = planRows.map((p) => p.id);
+  const architectural = planRows.find((plan) => (plan.rawMeta as { kind?: string } | null)?.kind === "architectural");
+  const source = architectural ?? planRows[0];
+  const planIds = source ? [source.id] : [];
 
   const roomRows =
     planIds.length > 0
@@ -109,6 +117,9 @@ export async function runProjectCalculations(
       name: room.name,
       areaM2: room.areaM2,
       dimensions: room.dimensions,
+      bbox: room.bbox,
+      doorCount: countFromDims(room.dimensions, "door_count"),
+      windowCount: countFromDims(room.dimensions, "window_count"),
     })),
     elementRows,
     rules

@@ -27,6 +27,7 @@ export function buildTakeoff(
       name: room.name,
       areaM2: room.areaM2,
       dimensions: room.dimensions,
+      bbox: room.bbox,
       wallAreaM2: room.wallAreaM2,
       ceilingAreaM2: room.ceilingAreaM2,
       openingsAreaM2: room.openingsAreaM2,

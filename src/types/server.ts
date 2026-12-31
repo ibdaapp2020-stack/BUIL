@@ -94,6 +94,8 @@ export interface VisionRoom {
   wall_area_m2?: number;
   ceiling_area_m2?: number;
   ceiling_height_m?: number;
+  door_count?: number;
+  window_count?: number;
 }
 
 export interface JwtPayload {

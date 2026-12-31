@@ -14,6 +14,7 @@ import { repositoryMode } from "@/repositories";
 import type { PlanElement, Room, RoomUpdateInput } from "@/types/domain";
 import { formatQty } from "@/utils/boq";
 import { extractBbox } from "@/utils/floor-plan";
+import { withWaste } from "@/lib/plans/takeoffMeasure";
 
 export function RoomsTab({
   projectId,
@@ -80,6 +81,9 @@ export function RoomsTab({
                 className={`block w-full rounded-lg px-3 py-2 text-start text-sm ${current.id === room.id ? "bg-blue-50 font-bold text-primary" : "hover:bg-slate-50"}`}
               >
                 {room.name}
+                {(room.isMamad || /ממ"ד|ממד|mamad/i.test(room.name)) && (
+                  <span className="ms-2 text-[11px] font-semibold text-slate-500">{t("mamadConcreteNote")}</span>
+                )}
               </button>
             ))}
           </CardContent>
@@ -88,13 +92,35 @@ export function RoomsTab({
           {withBbox.length > 0 && (
             <FloorPlanCanvas
               rooms={rooms}
-              hint={t("canvasSchematic")}
+              hint={t("takeoffHint")}
               roomCountLabel={t("planRoomCount", { count: withBbox.length })}
               onRoomTap={(id) => {
                 const room = rooms.find((item) => item.id === id);
                 if (room) select(room);
               }}
+              takeoff={{
+                selectLabel: t("takeoffSelect"),
+                measureLabel: t("takeoffMeasure"),
+                calibrateLabel: t("takeoffCalibrate"),
+                measuredLabel: (value) => t("takeoffMeasured", { value }),
+                needSecondLabel: t("takeoffNeedSecond"),
+                calibratePrompt: t("takeoffCalibratePrompt"),
+                scaleLabel: (value) => t("takeoffScale", { value }),
+              }}
             />
+          )}
+          {current && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("takeoffTitle")}</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
+                <p><span className="text-muted">{t("takeoffRoomArea")}: </span><strong>{formatQty(current.areaM2)} m²</strong></p>
+                <p><span className="text-muted">{t("takeoffWallArea")}: </span><strong>{formatQty(current.wallAreaM2)} m²</strong></p>
+                <p><span className="text-muted">{t("takeoffWaste")}: </span><strong>{formatQty(withWaste(current.areaM2, 10))} m²</strong></p>
+                <p className="sm:col-span-3 text-xs text-muted">{t("takeoffSource")}</p>
+              </CardContent>
+            </Card>
           )}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DxfDrawingView } from "@/components/plans/dxf-viewer";
+import { IfcModelView } from "@/components/plans/ifc-viewer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/hooks/use-i18n";
+import { isDxfPlan, isIfcPlan } from "@/lib/plans/fileKind";
 import { getRepository } from "@/repositories";
 
 export function OriginalFileViewer({
@@ -17,7 +20,8 @@ export function OriginalFileViewer({
 }) {
   const { t } = useI18n();
   const [url, setUrl] = useState<string | null>(null);
-  const [kind, setKind] = useState<"pdf" | "image" | "none">("none");
+  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [kind, setKind] = useState<"pdf" | "image" | "dxf" | "ifc" | "none">("none");
   const [zoom, setZoom] = useState(1);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +33,10 @@ export function OriginalFileViewer({
       .downloadPlanFile(projectId, fileId)
       .then((file) => {
         if (cancelled) return;
-        const header = new TextDecoder().decode(file.bytes.slice(0, 5));
+        const header = new TextDecoder().decode(file.bytes.slice(0, 24));
         const mime = file.mime ?? "";
+        const name = file.filename || fileName;
+        setBytes(file.bytes);
         if (header.startsWith("%PDF") || mime.includes("pdf")) {
           objectUrl = URL.createObjectURL(new Blob([file.bytes.slice()], { type: "application/pdf" }));
           setKind("pdf");
@@ -43,6 +49,16 @@ export function OriginalFileViewer({
           setUrl(objectUrl);
           return;
         }
+        if (isDxfPlan(file.bytes, mime, name)) {
+          setKind("dxf");
+          setUrl(null);
+          return;
+        }
+        if (isIfcPlan(file.bytes, mime, name)) {
+          setKind("ifc");
+          setUrl(null);
+          return;
+        }
         setKind("none");
         setUrl(null);
       })
@@ -51,12 +67,12 @@ export function OriginalFileViewer({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [fileId, projectId]);
+  }, [fileId, fileName, projectId]);
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <CardTitle>{t("originalPdf")}</CardTitle>
+        <CardTitle>{kind === "dxf" ? t("cadPreview") : kind === "ifc" ? t("ifcPreview") : t("originalPdf")}</CardTitle>
         <div className="flex gap-1">
           <Button variant="outline" size="sm" onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))} aria-label={t("zoomOut")}>−</Button>
           <Button variant="outline" size="sm" onClick={() => setZoom((value) => Math.min(3, value + 0.25))} aria-label={t("zoomIn")}>+</Button>
@@ -71,6 +87,14 @@ export function OriginalFileViewer({
       <CardContent>
         {error && <p className="text-sm text-destructive">{error}</p>}
         {kind === "none" && !error && <p className="text-sm text-muted">{t("pdfUnavailable")}</p>}
+        {kind === "dxf" && bytes && (
+          <div className="overflow-auto rounded-lg border border-border bg-slate-50" style={{ height: 480 }}>
+            <div style={{ transform: `scale(${zoom})`, transformOrigin: "top center", width: `${100 / zoom}%` }}>
+              <DxfDrawingView bytes={bytes} title={fileName} />
+            </div>
+          </div>
+        )}
+        {kind === "ifc" && bytes && <IfcModelView bytes={bytes} failedLabel={t("ifcLoadFailed")} />}
         {url && (
           <div className="overflow-auto rounded-lg border border-border bg-slate-50" style={{ height: 480 }}>
             <div style={{ transform: `scale(${zoom})`, transformOrigin: "top center", width: `${100 / zoom}%` }}>

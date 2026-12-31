@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Button } from "@/components/ui/button";
-import { BLOCK_KIND_ORDER, BLOCK_TYPES, DEFAULT_BLOCK_PALETTE, type BlockKind } from "@/lib/model3d/block-types";
+import { BLOCK_KIND_ORDER, BLOCK_TYPES, DEFAULT_BLOCK_KIND, type BlockKind } from "@/lib/model3d/block-types";
 import { makeFloorTexture, makeOpenings, makeRealisticWalls } from "@/lib/model3d/block-meshes";
 import {
   buildHouseModel,
@@ -15,7 +15,7 @@ import {
   type HouseModel,
   type WallDetails,
 } from "@/lib/model3d/house-model";
-import { makeConcreteStructure, makeGypsumCeiling, makePaintedWalls, makeSteelFrame } from "@/lib/model3d/trade-meshes";
+import { makeConcreteStructure, makeGypsumCeiling, makeMamadWalls, makePaintedWalls, makeSteelFrame } from "@/lib/model3d/trade-meshes";
 import type { WorkTrade } from "@/lib/trades/work-trades";
 import type { Room } from "@/types/domain";
 
@@ -62,13 +62,13 @@ export function HouseViewer({
   ceilingLabel,
   walkHint,
   emptyLabel,
-  internalLabel,
-  externalLabel,
   blockLabels,
   doorLabel,
   windowLabel,
   wallExternalLabel,
   wallInternalLabel,
+  wallMamadLabel,
+  wallConcreteLabel,
   widthLabel,
   heightLabel,
   lengthLabel,
@@ -89,13 +89,13 @@ export function HouseViewer({
   ceilingLabel: string;
   walkHint: string;
   emptyLabel: string;
-  internalLabel: string;
-  externalLabel: string;
   blockLabels: Record<BlockKind, string>;
   doorLabel: string;
   windowLabel: string;
   wallExternalLabel: string;
   wallInternalLabel: string;
+  wallMamadLabel: string;
+  wallConcreteLabel: string;
   widthLabel: string;
   heightLabel: string;
   lengthLabel: string;
@@ -119,12 +119,8 @@ export function HouseViewer({
   const [here, setHere] = useState<string | null>(null);
   const [picked, setPicked] = useState<ViewerPick | null>(null);
   const [pickedTrade, setPickedTrade] = useState(trade);
-  const [internalKind, setInternalKind] = useState<BlockKind>(DEFAULT_BLOCK_PALETTE.internal);
-  const [externalKind, setExternalKind] = useState<BlockKind>(DEFAULT_BLOCK_PALETTE.external);
-  const model = useMemo(
-    () => buildHouseModel(rooms, { internal: internalKind, external: externalKind }),
-    [rooms, internalKind, externalKind],
-  );
+  const [blockKind, setBlockKind] = useState<BlockKind>(DEFAULT_BLOCK_KIND);
+  const model = useMemo(() => buildHouseModel(rooms, blockKind), [rooms, blockKind]);
 
   if (pickedTrade !== trade) {
     setPickedTrade(trade);
@@ -209,10 +205,12 @@ export function HouseViewer({
     if (showBlocks) {
       scene.add(makeWallCores(model));
       scene.add(makeRealisticWalls(model));
+      scene.add(makeMamadWalls(model));
     } else if (showPaint) {
       scene.add(makePaintedWalls(model));
     } else if (showPlainWalls) {
       scene.add(makeWallCores(model));
+      scene.add(makeMamadWalls(model));
     }
     if (trade === "all" || trade === "gypsum") scene.add(makeGypsumCeiling(model));
     if (trade === "all" || trade === "concrete") scene.add(makeConcreteStructure(model));
@@ -311,7 +309,7 @@ export function HouseViewer({
         if (wall) {
           setPicked({
             type: "wall",
-            ...describeWall(model, wall, { internal: internalKind, external: externalKind }),
+            ...describeWall(model, wall, blockKind),
           });
           return;
         }
@@ -406,7 +404,7 @@ export function HouseViewer({
       });
       host.removeChild(renderer.domElement);
     };
-  }, [model, trade, internalKind, externalKind]);
+  }, [model, trade, blockKind]);
 
   if (!model) {
     return <p className="text-sm text-muted">{emptyLabel}</p>;
@@ -433,10 +431,7 @@ export function HouseViewer({
         {here && mode === "walk" && <span className="text-sm font-semibold text-primary">{here}</span>}
       </div>
       {(trade === "all" || trade === "blocks") && (
-        <>
-          <BlockPicker label={internalLabel} value={internalKind} labels={blockLabels} onChange={setInternalKind} />
-          <BlockPicker label={externalLabel} value={externalKind} labels={blockLabels} onChange={setExternalKind} />
-        </>
+        <BlockPicker label={blockTypeLabel} value={blockKind} labels={blockLabels} onChange={setBlockKind} />
       )}
       {mode === "walk" && <p className="text-sm text-muted">{walkHint}</p>}
       <div className="relative">
@@ -460,7 +455,7 @@ export function HouseViewer({
               </>
             ) : (
               <>
-                <p className="font-bold">{picked.external ? wallExternalLabel : wallInternalLabel}</p>
+                <p className="font-bold">{picked.mamad ? wallMamadLabel : picked.external ? wallExternalLabel : wallInternalLabel}</p>
                 <p>
                   {lengthLabel}: {formatCm(picked.lengthM, unitLabel)}
                 </p>
@@ -477,7 +472,7 @@ export function HouseViewer({
                   {netAreaLabel}: {formatArea(picked.netAreaM2, areaUnitLabel)}
                 </p>
                 <p>
-                  {blockTypeLabel}: {blockLabels[picked.blockKind]}
+                  {picked.mamad ? `${wallConcreteLabel}` : `${blockTypeLabel}: ${blockLabels[picked.blockKind]}`}
                 </p>
                 <p>
                   {openingsLabel}: {picked.windowCount} {windowLabel} · {picked.doorCount} {doorLabel}
@@ -562,6 +557,7 @@ function BlockPicker({
 function makeWallCores(model: HouseModel): THREE.Group {
   const group = new THREE.Group();
   for (const solid of model.solids) {
+    if (solid.mamad) continue;
     const length = solid.end - solid.start;
     const height = solid.top - solid.bottom;
     const mesh = new THREE.Mesh(

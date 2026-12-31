@@ -148,6 +148,7 @@ export function HouseViewer({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
     renderer.domElement.style.display = "block";
@@ -155,11 +156,19 @@ export function HouseViewer({
     renderer.domElement.style.height = "100%";
     renderer.domElement.tabIndex = 0;
 
-    scene.add(new THREE.HemisphereLight("#f8fafc", "#78716c", 1.05));
-    const sun = new THREE.DirectionalLight("#fff7ed", 1.15);
+    scene.add(new THREE.HemisphereLight("#f8fafc", "#d6d3d1", 1.28));
+    const sun = new THREE.DirectionalLight("#fff7ed", 0.95);
     sun.position.set(model.width * 0.6, 12, model.depth * 0.2);
     sun.castShadow = true;
     scene.add(sun);
+    const roomLights = new THREE.Group();
+    for (const room of model.rooms) {
+      if (room.external) continue;
+      const light = new THREE.PointLight("#fff8ee", 1.05, Math.max(6, Math.max(room.width, room.depth) * 2.4), 1.4);
+      light.position.set(room.x + room.width / 2, Math.max(1.9, room.height - 0.28), room.z + room.depth / 2);
+      roomLights.add(light);
+    }
+    scene.add(roomLights);
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.max(40, model.width + 16), Math.max(40, model.depth + 16)),
@@ -188,7 +197,7 @@ export function HouseViewer({
 
       const ceiling = new THREE.Mesh(
         new THREE.BoxGeometry(room.width, 0.05, room.depth),
-        new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.9, transparent: true, opacity: 0.72 }),
+        new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.95, emissive: "#f8fafc", emissiveIntensity: 0.22 }),
       );
       ceiling.position.set(room.x + room.width / 2, room.height, room.z + room.depth / 2);
       ceilings.add(ceiling);
@@ -202,19 +211,18 @@ export function HouseViewer({
     const showBlocks = trade === "all" || trade === "blocks";
     const showPaint = trade === "paint";
     const showPlainWalls = trade === "gypsum" || trade === "steel" || trade === "concrete" || trade === "aluminum" || trade === "doors";
+    const masonry = new THREE.Group();
+    const painted = makePaintedWalls(model);
+    const plainWalls = makeWallCores(model);
+    const mamadWalls = makeMamadWalls(model);
+    const gypsum = makeGypsumCeiling(model);
+    const concrete = makeConcreteStructure(model);
+    const steel = makeSteelFrame(model);
     if (showBlocks) {
-      scene.add(makeWallCores(model));
-      scene.add(makeRealisticWalls(model));
-      scene.add(makeMamadWalls(model));
-    } else if (showPaint) {
-      scene.add(makePaintedWalls(model));
-    } else if (showPlainWalls) {
-      scene.add(makeWallCores(model));
-      scene.add(makeMamadWalls(model));
+      masonry.add(makeWallCores(model));
+      masonry.add(makeRealisticWalls(model));
     }
-    if (trade === "all" || trade === "gypsum") scene.add(makeGypsumCeiling(model));
-    if (trade === "all" || trade === "concrete") scene.add(makeConcreteStructure(model));
-    if (trade === "all" || trade === "steel") scene.add(makeSteelFrame(model));
+    scene.add(masonry, painted, plainWalls, mamadWalls, gypsum, concrete, steel);
     const openings = makeOpenings(model, trade === "doors" ? "doors" : trade === "aluminum" ? "aluminum" : "all");
     scene.add(openings);
     const raycaster = new THREE.Raycaster();
@@ -239,7 +247,7 @@ export function HouseViewer({
       x: model.spawn.x,
       z: model.spawn.z,
       yaw: model.spawn.yaw,
-      pitch: -0.22,
+      pitch: -0.12,
     };
     let dragging = false;
     let lastX = 0;
@@ -327,9 +335,20 @@ export function HouseViewer({
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      ceilings.visible = ceilingRef.current && modeRef.current === "orbit" && trade !== "gypsum" && trade !== "all";
-      labels.visible = modeRef.current === "orbit";
-      const nextFov = modeRef.current === "walk" ? 74 : 62;
+      const walk = modeRef.current === "walk";
+      const finishedInterior = walk && (trade === "all" || trade === "paint");
+      masonry.visible = showBlocks && !finishedInterior;
+      painted.visible = showPaint || finishedInterior;
+      plainWalls.visible = showPlainWalls && !finishedInterior;
+      mamadWalls.visible = true;
+      gypsum.visible = (trade === "all" || trade === "gypsum") && !(walk && trade === "all");
+      concrete.visible = trade === "concrete" || (trade === "all" && !walk);
+      steel.visible = trade === "steel" || (trade === "all" && !walk);
+      roomLights.visible = walk;
+      sun.castShadow = !walk;
+      ceilings.visible = walk || (ceilingRef.current && !walk && trade !== "gypsum" && trade !== "all");
+      labels.visible = !walk;
+      const nextFov = walk ? 68 : 62;
       if (camera.fov !== nextFov) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();

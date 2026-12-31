@@ -153,14 +153,14 @@ export function buildItemAccuracy(itemKey: string | null, ctx: ItemAccuracyConte
           severity: 'info',
           message: msg(
             ctx.lang,
-            'לוחות גבס מחושבים משטח התקרה או הקירות לפי לוח 120×260 ס"מ, כולל 10% פחת.',
-            'Gypsum boards are counted from ceiling or wall area using a 120×260 cm board, including 10% waste.'
+            'הזמנת גבס כוללת לוחות 120×260 ס"מ, מסלולים וניצבים באורך 3 מ׳, כולל 10% פחת.',
+            'Gypsum order includes 120×260 cm boards plus 3 m tracks and studs, including 10% waste.'
           ),
         },
       ],
     };
   }
-  if (key.includes('paint') || key.includes('plaster')) {
+  if (key.includes('paint') || key.includes('plaster') || key.includes('spackle')) {
     return {
       score: 83,
       level: 'medium',

@@ -6,13 +6,13 @@ export type WorkTrade = (typeof WORK_TRADES)[number];
 export type PlanTrade = WorkTrade | "architectural" | "unknown";
 
 export const TRADE_ITEM_KEYS: Record<WorkTrade, string[]> = {
-  gypsum: ["gypsum_ceiling", "gypsum_walls"],
-  paint: ["paint", "plaster"],
-  steel: ["steel_roof", "steel_beams", "steel_columns", "mamad_steel"],
-  concrete: ["concrete_slab", "concrete_columns", "concrete_beams", "concrete_mamad"],
-  blocks: ["block15", "block20"],
-  aluminum: ["windows"],
-  doors: ["doors"],
+  gypsum: ["gypsum_ceiling", "gypsum_walls", "gypsum_tracks", "gypsum_studs"],
+  paint: ["plaster", "spackle", "paint"],
+  steel: ["steel_roof", "steel_beams", "steel_columns", "mamad_steel", "steel_bars", "binding_wire"],
+  concrete: ["concrete_slab", "concrete_columns", "concrete_beams", "concrete_mamad", "formwork"],
+  blocks: ["block15", "block20", "block_mortar"],
+  aluminum: ["windows", "window_glass"],
+  doors: ["doors", "door_frames"],
 };
 
 const TRADE_SET = new Set<string>(WORK_TRADES);

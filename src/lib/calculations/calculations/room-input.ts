@@ -155,6 +155,9 @@ export function buildRoomInput(room: RoomRow, elements: VisionElementRow[] = [])
     isStorage: flags.isStorage,
     isHall: flags.isHall,
     wallFinish: dims.wall_finish === 'gypsum' ? 'gypsum' : 'plaster',
+    lengthM: lengthM > 0 ? lengthM : undefined,
+    widthM: widthM > 0 ? widthM : undefined,
+    ceilingHeightM: ceilingHeightM,
   };
 
   const doorCount = dims.door_count;

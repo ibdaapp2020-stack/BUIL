@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { ErrorState, Spinner } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
 import { routes, type ProjectTab } from "@/config/routes";
 import { TradeTab } from "@/features/projects/screens/trade-tab";
 import { isWorkTrade } from "@/lib/trades/work-trades";
 import { BoqTab } from "@/features/projects/screens/boq-tab";
-import { EngineeringTab } from "@/features/projects/screens/engineering-tab";
 import { ExportTab } from "@/features/projects/screens/export-tab";
 import { OverviewTab } from "@/features/projects/screens/overview-tab";
 import { PlanTab } from "@/features/projects/screens/plan-tab";
-import { PlanViewer } from "@/features/projects/screens/plan-viewer";
 import { ModelTab } from "@/features/projects/screens/model-tab";
 import { RoomsTab } from "@/features/projects/screens/rooms-tab";
 import { useProjectWorkspace } from "@/features/projects/use-project-workspace";
@@ -20,14 +19,12 @@ import { useI18n } from "@/hooks/use-i18n";
 import { getRepository } from "@/repositories";
 import { toast } from "@/store/toast-store";
 
-const TABS: { id: ProjectTab; label: "worksTab" | "plansSection" | "rooms" | "model3d" | "elements" | "boq" | "engineeringTab" | "reports" }[] = [
+const TABS: { id: ProjectTab; label: "worksTab" | "plansSection" | "rooms" | "model3d" | "boq" | "reports" }[] = [
   { id: "overview", label: "worksTab" },
   { id: "plans", label: "plansSection" },
   { id: "model", label: "model3d" },
   { id: "rooms", label: "rooms" },
-  { id: "elements", label: "elements" },
   { id: "boq", label: "boq" },
-  { id: "engineering", label: "engineeringTab" },
   { id: "reports", label: "reports" },
 ];
 
@@ -36,6 +33,12 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
   const { t, locale } = useI18n();
   const router = useRouter();
   const workspace = useProjectWorkspace(projectId, 0);
+
+  useEffect(() => {
+    if (tab === "elements" || tab === "engineering") {
+      router.replace(routes.project(projectId));
+    }
+  }, [projectId, router, tab]);
 
   if (workspace.loading && !workspace.project) return <Spinner />;
   if (workspace.error && !workspace.project) {
@@ -132,16 +135,12 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
         <RoomsTab
           projectId={projectId}
           rooms={workspace.rooms}
-          elements={workspace.elements}
           calcRunning={workspace.calcRunning}
           onSaveRoom={(id, input) => void workspace.saveRoom(id, input)}
           onRecalculate={() => void workspace.runCalc()}
         />
       )}
       {!activeTrade && tab === "model" && <ModelTab rooms={workspace.modelRooms} />}
-      {!activeTrade && tab === "elements" && workspace.planId && <PlanViewer projectId={projectId} planId={workspace.planId} />}
-      {!activeTrade && tab === "elements" && !workspace.planId && <p className="text-sm text-muted">{t("noElementsYet")}</p>}
-      {!activeTrade && tab === "engineering" && <EngineeringTab rooms={workspace.rooms} />}
       {!activeTrade && tab === "boq" && (
         <BoqTab
           response={workspace.boq}

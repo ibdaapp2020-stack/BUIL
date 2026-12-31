@@ -7,7 +7,7 @@ import type {
   TakeoffRoom,
 } from "../types";
 import { dedupeDoors, reconcileDoorCount } from "./door-counting";
-import { calculateRoomQuantities } from "./formulas";
+import { calcBindingWire, calcSteelBars, calculateRoomQuantities, WINDOW_GLASS_M2 } from "./formulas";
 import { mamadSharedWallAreaM2, roomPlanBox, type PlanBox } from "./mamad-walls";
 import { inferRoomFlags } from "./room-metrics";
 import { buildRoomInput, type VisionElementRow } from "./room-input";
@@ -16,6 +16,16 @@ export interface ProjectTakeoff {
   items: TakeoffLine[];
   breakdown: TakeoffBreakdownLine[];
   roomCount: number;
+}
+
+function takeoffLine(itemKey: string, quantity: number): TakeoffLine {
+  return {
+    itemKey,
+    description: boqDescription(itemKey, "en"),
+    descriptionHe: boqDescription(itemKey, "he"),
+    unit: boqUnit(itemKey, "he"),
+    quantity,
+  };
 }
 
 function groupElements(rows: VisionElementRow[]): {
@@ -190,13 +200,8 @@ export function buildProjectTakeoff(
         ? countedDoors
         : doorDecision.count;
   if (doorCount > 0) {
-    aggregated.set("doors", {
-      itemKey: "doors",
-      description: boqDescription("doors", "en"),
-      descriptionHe: boqDescription("doors", "he"),
-      unit: boqUnit("doors", "he"),
-      quantity: doorCount,
-    });
+    aggregated.set("doors", takeoffLine("doors", doorCount));
+    aggregated.set("door_frames", takeoffLine("door_frames", doorCount));
   }
 
   const windowElements = elementRows.filter((row) => row.type === "window");
@@ -209,15 +214,20 @@ export function buildProjectTakeoff(
         ? countedWindows
         : aggregated.get("windows")?.quantity ?? 0;
   if (windowCount > 0) {
-    aggregated.set("windows", {
-      itemKey: "windows",
-      description: boqDescription("windows", "en"),
-      descriptionHe: boqDescription("windows", "he"),
-      unit: boqUnit("windows", "he"),
-      quantity: windowCount,
-    });
+    aggregated.set("windows", takeoffLine("windows", windowCount));
+    aggregated.set("window_glass", takeoffLine("window_glass", Math.round(windowCount * WINDOW_GLASS_M2 * 100) / 100));
   } else {
     aggregated.delete("windows");
+    aggregated.delete("window_glass");
+  }
+
+  const steelKg = ["steel_roof", "steel_beams", "steel_columns", "mamad_steel"].reduce(
+    (sum, key) => sum + (aggregated.get(key)?.quantity ?? 0),
+    0,
+  );
+  if (steelKg > 0) {
+    aggregated.set("steel_bars", takeoffLine("steel_bars", calcSteelBars(steelKg)));
+    aggregated.set("binding_wire", takeoffLine("binding_wire", calcBindingWire(steelKg)));
   }
 
   const order = Object.keys(BOQ_DESCRIPTIONS);

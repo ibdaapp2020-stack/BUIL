@@ -89,6 +89,10 @@ function formulaText(itemKey: string, rules: EngineeringRules, he: boolean): str
       return he
         ? `(שטח קירות / 5) × (1 + ${rules.waste.plaster})`
         : `(wall area / 5) × (1 + ${rules.waste.plaster})`;
+    case "spackle":
+      return he
+        ? `(שטח קירות + תקרה) × 1.2 ק"ג למ״ר × (1 + ${rules.waste.paint})`
+        : `(wall area + ceiling) × 1.2 kg/m² × (1 + ${rules.waste.paint})`;
     case "gypsum_ceiling":
       return he
         ? `ceil((שטח תקרה / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · לוח 120×260 ס"מ`
@@ -97,6 +101,26 @@ function formulaText(itemKey: string, rules: EngineeringRules, he: boolean): str
       return he
         ? `ceil((שטח קירות נטו / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · לוח 120×260 ס"מ`
         : `ceil((net wall area / 3.12) × (1 + ${rules.waste.gypsum ?? 0.1})) · 120×260 cm board`;
+    case "gypsum_tracks":
+      return he
+        ? `ceil((היקף תקרה + מסלולי קיר) × (1 + ${rules.waste.gypsum ?? 0.1}) / 3) · מסילה 3 מ'`
+        : `ceil((ceiling perimeter + wall tracks) × (1 + ${rules.waste.gypsum ?? 0.1}) / 3) · 3 m track`;
+    case "gypsum_studs":
+      return he
+        ? `ניצבי תקרה כל 40 ס״מ וניצבי קיר כל 60 ס״מ, כולל פחת, בפרופיל 3 מ'`
+        : `Ceiling studs every 40 cm and wall studs every 60 cm, including waste, 3 m profiles`;
+    case "block_mortar":
+      return he ? `ceil(מספר בלוקים / 40)` : `ceil(block count / 40)`;
+    case "formwork":
+      return he ? `שטח רצפה, ובממ״ד גם שטח קירות` : `floor area, plus mamad wall area`;
+    case "steel_bars":
+      return he ? `ceil(משקל פלדה / (12 × 0.888))` : `ceil(steel weight / (12 × 0.888))`;
+    case "binding_wire":
+      return he ? `1% ממשקל הפלדה` : `1% of steel weight`;
+    case "door_frames":
+      return he ? "משקוף אחד לכל דלת" : "One frame per door";
+    case "window_glass":
+      return he ? "מספר חלונות × 1.20 × 1.20" : "Window count × 1.20 × 1.20";
     case "waterproofing":
       return he
         ? `(שטח גג + קירות חוץ) × (1 + ${rules.waste.waterproof})`

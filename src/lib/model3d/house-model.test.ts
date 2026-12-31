@@ -28,6 +28,35 @@ describe("house 3d model", () => {
     expect(model?.blocks.every((block) => block.kind === "concrete")).toBe(true);
   });
 
+  it("spawns looking along the longer side of the room", () => {
+    const model = buildHouseModel([
+      room({
+        id: "a",
+        name: "סלון",
+        bbox: [10, 10, 50, 28],
+        areaM2: 24,
+        dimensions: { length_m: 8, width_m: 3.6, ceiling_height_m: 2.4 },
+      }),
+    ]);
+    expect(model).not.toBeNull();
+    expect(Math.abs(Math.abs(model!.spawn.yaw) - Math.PI / 2)).toBeLessThan(0.01);
+    expect(canWalkTo(model!, model!.spawn.x, model!.spawn.z)).toBe(true);
+  });
+
+  it("keeps spawn walkable in a small room", () => {
+    const model = buildHouseModel([
+      room({
+        id: "wc",
+        name: "שירותים",
+        bbox: [10, 10, 22, 24],
+        areaM2: 3.4,
+        dimensions: { length_m: 2.01, width_m: 1.7, ceiling_height_m: 2.4 },
+      }),
+    ]);
+    expect(model).not.toBeNull();
+    expect(canWalkTo(model!, model!.spawn.x, model!.spawn.z)).toBe(true);
+  });
+
   it("uses the same selected block type on every wall", () => {
     const model = buildHouseModel(
       [
@@ -142,5 +171,19 @@ describe("house 3d model", () => {
       },
     ];
     expect(modelPlanId(plans)).toBe("arch");
+  });
+
+  it("lets the walk camera pass through a door opening", () => {
+    const model = buildHouseModel([
+      room({ id: "a", name: "סלון", bbox: [10, 10, 40, 40], areaM2: 18 }),
+      room({ id: "b", name: "מטבח", bbox: [40, 10, 62, 36], areaM2: 12 }),
+    ]);
+    const shared = model!.walls.find((wall) => !wall.external && wall.openings.some((opening) => opening.bottom < 0.2));
+    expect(shared).toBeTruthy();
+    const door = shared!.openings.find((opening) => opening.bottom < 0.2)!;
+    const along = (door.start + door.end) / 2;
+    const x = shared!.axis === "x" ? along : shared!.fixed;
+    const z = shared!.axis === "x" ? shared!.fixed : along;
+    expect(canWalkTo(model!, x, z)).toBe(true);
   });
 });

@@ -66,8 +66,11 @@ describe("work trades", () => {
       },
     ];
     expect(plansForTrade([plan("g", "gypsum", "2026-12-30T12:00:00.000Z")], files, "gypsum")).toHaveLength(1);
-    const gypsum = tradeBoqLines([line("gypsum_ceiling", 12, 40), line("paint", 8, 20)], "gypsum");
-    expect(gypsum).toHaveLength(1);
-    expect(tradeTotal(gypsum)).toBe(40);
+    const gypsum = tradeBoqLines(
+      [line("gypsum_ceiling", 12, 40), line("gypsum_tracks", 8, 16), line("paint", 8, 20)],
+      "gypsum",
+    );
+    expect(gypsum).toHaveLength(2);
+    expect(tradeTotal(gypsum)).toBe(56);
   });
 });

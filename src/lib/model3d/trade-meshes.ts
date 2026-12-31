@@ -7,6 +7,7 @@ const BOARD_L = 2.6;
 export function makePaintedWalls(model: HouseModel): THREE.Group {
   const group = new THREE.Group();
   for (const solid of model.solids) {
+    if (solid.mamad) continue;
     const length = solid.end - solid.start;
     const height = solid.top - solid.bottom;
     const mesh = new THREE.Mesh(

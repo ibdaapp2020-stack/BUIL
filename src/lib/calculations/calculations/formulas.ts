@@ -94,12 +94,104 @@ export function calcPlaster(wallArea: number, rules: EngineeringRulesConfig): nu
 export const GYPSUM_BOARD_WIDTH_M = 1.2;
 export const GYPSUM_BOARD_LENGTH_M = 2.6;
 export const GYPSUM_BOARD_AREA_M2 = GYPSUM_BOARD_WIDTH_M * GYPSUM_BOARD_LENGTH_M;
+export const GYPSUM_PROFILE_LENGTH_M = 3;
+export const GYPSUM_CD_SPACING_M = 0.4;
+export const GYPSUM_STUD_SPACING_M = 0.6;
+export const STEEL_BAR_LENGTH_M = 12;
+export const STEEL_BAR_KG_PER_M = 0.888;
+export const WINDOW_GLASS_M2 = 1.2 * 1.2;
+export const BLOCKS_PER_MORTAR_BAG = 40;
+export const SPACKLE_KG_PER_M2 = 1.2;
 
 /** Gypsum boards needed for a finished area, including waste and rounded up. */
 export function calcGypsumBoards(areaM2: number, rules: EngineeringRulesConfig): number {
   if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
   const waste = rules.waste.gypsum ?? 0.1;
   return Math.ceil((areaM2 / GYPSUM_BOARD_AREA_M2) * (1 + waste));
+}
+
+function roomBox(room: RoomInput): { length: number; width: number; height: number; perimeter: number } {
+  const height = room.ceilingHeightM && room.ceilingHeightM > 0 ? room.ceilingHeightM : 2.6;
+  let length = room.lengthM ?? 0;
+  let width = room.widthM ?? 0;
+  if (!(length > 0 && width > 0)) {
+    const area = Math.max(room.areaM2, 0.01);
+    width = Math.sqrt(area / 1.35);
+    length = area / width;
+  }
+  return { length, width, height, perimeter: 2 * (length + width) };
+}
+
+function gypsumWaste(rules: EngineeringRulesConfig): number {
+  return rules.waste.gypsum ?? 0.1;
+}
+
+function needsCeilingGypsum(room: RoomInput): boolean {
+  return !room.isExternal && !room.isMamad && (room.ceilingAreaM2 ?? room.areaM2) > 0;
+}
+
+function needsWallGypsum(room: RoomInput): boolean {
+  return room.wallFinish === "gypsum" && room.wallAreaM2 > 0 && !room.isExternal && !room.isBathroom && !room.isMamad;
+}
+
+/** Perimeter tracks and wall tracks, ordered as 3 m profiles. */
+export function calcGypsumTracks(room: RoomInput, rules: EngineeringRulesConfig): number {
+  const { height, perimeter } = roomBox(room);
+  let meters = 0;
+  if (needsCeilingGypsum(room)) meters += perimeter;
+  if (needsWallGypsum(room)) meters += (room.wallAreaM2 / height) * 2;
+  if (meters <= 0) return 0;
+  return Math.ceil((meters * (1 + gypsumWaste(rules))) / GYPSUM_PROFILE_LENGTH_M);
+}
+
+/** Ceiling CD profiles and wall studs, ordered as 3 m profiles. */
+export function calcGypsumStuds(room: RoomInput, rules: EngineeringRulesConfig): number {
+  const { length, width, height } = roomBox(room);
+  let pieces = 0;
+  if (needsCeilingGypsum(room)) {
+    const long = Math.max(length, width);
+    const short = Math.min(length, width);
+    const runs = Math.ceil(long / GYPSUM_CD_SPACING_M) + 1;
+    pieces += runs * Math.max(1, Math.ceil(short / GYPSUM_PROFILE_LENGTH_M));
+  }
+  if (needsWallGypsum(room)) {
+    const wallLength = room.wallAreaM2 / height;
+    const studs = Math.ceil(wallLength / GYPSUM_STUD_SPACING_M) + 1;
+    pieces += studs * Math.max(1, Math.ceil(height / GYPSUM_PROFILE_LENGTH_M));
+  }
+  if (pieces <= 0) return 0;
+  return Math.ceil(pieces * (1 + gypsumWaste(rules)));
+}
+
+/** Spackle before paint, kg. */
+export function calcSpackle(wallArea: number, ceilingArea: number, rules: EngineeringRulesConfig): number {
+  const area = Math.max(0, wallArea) + Math.max(0, ceilingArea);
+  if (area <= 0) return 0;
+  return round2(area * SPACKLE_KG_PER_M2 * (1 + rules.waste.paint));
+}
+
+/** Mortar bags for block walls. */
+export function calcBlockMortar(blockCount: number): number {
+  if (!Number.isFinite(blockCount) || blockCount <= 0) return 0;
+  return Math.ceil(blockCount / BLOCKS_PER_MORTAR_BAG);
+}
+
+/** Formwork area for slabs and mamad walls. */
+export function calcFormwork(room: RoomInput): number {
+  let area = 0;
+  if (!room.isExternal) area += room.areaM2;
+  if (room.isMamad) area += room.wallAreaM2;
+  return round4(area);
+}
+
+export function calcSteelBars(steelKg: number): number {
+  if (!Number.isFinite(steelKg) || steelKg <= 0) return 0;
+  return Math.ceil(steelKg / (STEEL_BAR_LENGTH_M * STEEL_BAR_KG_PER_M));
+}
+
+export function calcBindingWire(steelKg: number): number {
+  if (!Number.isFinite(steelKg) || steelKg <= 0) return 0;
+  return round2(steelKg * 0.01);
 }
 
 /** Waterproofing area m² */
@@ -132,12 +224,18 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
   const openings = room.openingsAreaM2 ?? 0;
   const masonryWallArea = blockWallAreaM2(room);
 
+  let blockCount = 0;
   if (masonryWallArea > 0 && !room.isExternal) {
-    results.push(line('block15', calcBlock15Internal(masonryWallArea, rules)));
+    blockCount = calcBlock15Internal(masonryWallArea, rules);
+    results.push(line('block15', blockCount));
   }
 
   if (masonryWallArea > 0 && room.isExternal) {
-    results.push(line('block20', calcBlock20External(masonryWallArea, rules)));
+    blockCount = calcBlock20External(masonryWallArea, rules);
+    results.push(line('block20', blockCount));
+  }
+  if (blockCount > 0) {
+    results.push(line('block_mortar', calcBlockMortar(blockCount)));
   }
 
   if (room.isMamad && room.wallAreaM2 > 0) {
@@ -152,6 +250,8 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
     (room.isMamad ? rules.mamad.wall_thickness : room.isExternal ? 0.05 : undefined);
   const slabVol = calcConcreteSlab(room.areaM2, slabThickness, rules);
   results.push(line('concrete_slab', applyContingency(round4(slabVol), rules)));
+  const formwork = calcFormwork(room);
+  if (formwork > 0) results.push(line('formwork', formwork));
 
   if (room.numColumns && room.colWidth && room.colDepth && room.colHeight) {
     const colVol = calcConcreteColumns(room.numColumns, room.colWidth, room.colDepth, room.colHeight);
@@ -182,8 +282,9 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
   }
 
   if (room.wallAreaM2 > 0 && !room.isExternal) {
-    results.push(line('paint', round2(calcPaint(room.wallAreaM2, ceiling, rules))));
     results.push(line('plaster', round2(calcPlaster(room.wallAreaM2, rules))));
+    results.push(line('spackle', calcSpackle(room.wallAreaM2, ceiling, rules)));
+    results.push(line('paint', round2(calcPaint(room.wallAreaM2, ceiling, rules))));
   }
 
   if (!room.isExternal && !room.isMamad && ceiling > 0) {
@@ -194,6 +295,11 @@ export function calculateRoomQuantities(room: RoomInput, rules: EngineeringRules
     const netWall = Math.max(0, room.wallAreaM2 - (room.openingsAreaM2 ?? 0));
     results.push(line('gypsum_walls', calcGypsumBoards(netWall, rules)));
   }
+
+  const tracks = calcGypsumTracks(room, rules);
+  const studs = calcGypsumStuds(room, rules);
+  if (tracks > 0) results.push(line('gypsum_tracks', tracks));
+  if (studs > 0) results.push(line('gypsum_studs', studs));
 
   // Doors: prefer vision counts; halls only get doors when detected; else 1 per livable room.
   // No contingency on door/window counts — ceil(n*1.06) turns 1 door into 2.

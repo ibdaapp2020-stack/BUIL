@@ -283,6 +283,10 @@ export interface RoomInput {
   isStorage?: boolean;
   isHall?: boolean;
   mamadSharedWallAreaM2?: number;
+  lengthM?: number;
+  widthM?: number;
+  ceilingHeightM?: number;
+  wallFinish?: "gypsum" | "plaster" | "block";
   doorCount?: number;
   doorCountSource?: "vision" | "estimated" | "reconciled";
   windowCount?: number;

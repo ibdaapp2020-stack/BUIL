@@ -512,14 +512,40 @@ export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_K
 
 function spawnYaw(room: HouseRoom | undefined, walls: WallSegment[], x: number, z: number): number {
   if (!room) return 0;
-  const windowWall = walls.find((wall) =>
-    wall.openings.some((opening) => opening.bottom > 0.2) && wallsTouching(room, [wall]).length > 0,
-  );
-  if (windowWall) {
-    if (windowWall.axis === "x") return windowWall.fixed >= z ? Math.PI : 0;
-    return windowWall.fixed >= x ? -Math.PI / 2 : Math.PI / 2;
+  const lookAlongX = room.width >= room.depth;
+  const candidates = lookAlongX
+    ? [
+        { yaw: -Math.PI / 2, dirX: 1, dirZ: 0 },
+        { yaw: Math.PI / 2, dirX: -1, dirZ: 0 },
+      ]
+    : [
+        { yaw: Math.PI, dirX: 0, dirZ: 1 },
+        { yaw: 0, dirX: 0, dirZ: -1 },
+      ];
+  const roomWalls = wallsTouching(room, walls);
+  let best = candidates[0]!;
+  let bestScore = -Infinity;
+  for (const candidate of candidates) {
+    const reach = lookAlongX
+      ? candidate.dirX > 0
+        ? room.x + room.width - x
+        : x - room.x
+      : candidate.dirZ > 0
+        ? room.z + room.depth - z
+        : z - room.z;
+    const farWall = roomWalls.find((wall) => {
+      if (lookAlongX) return wall.axis === "z" && Math.abs(wall.fixed - (candidate.dirX > 0 ? room.x + room.width : room.x)) < 0.2;
+      return wall.axis === "x" && Math.abs(wall.fixed - (candidate.dirZ > 0 ? room.z + room.depth : room.z)) < 0.2;
+    });
+    const hasWindow = Boolean(farWall?.openings.some((opening) => opening.bottom > 0.2));
+    const hasDoor = Boolean(farWall?.openings.some((opening) => opening.bottom < 0.2));
+    const score = reach + (hasWindow ? 1.4 : 0) + (hasDoor ? 0.6 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
   }
-  return room.depth >= room.width ? Math.PI : -Math.PI / 2;
+  return best.yaw;
 }
 
 function hitsWall(model: HouseModel, x: number, z: number, radius: number): boolean {
@@ -529,13 +555,13 @@ function hitsWall(model: HouseModel, x: number, z: number, radius: number): bool
     if (Math.abs(across - wall.fixed) > wall.thickness / 2 + radius) return false;
     if (along < wall.start - radius || along > wall.end + radius) return false;
     const inDoor = wall.openings.some(
-      (opening) => opening.bottom < 0.2 && along > opening.start + radius * 0.4 && along < opening.end - radius * 0.4,
+      (opening) => opening.bottom < 0.2 && along > opening.start + 0.1 && along < opening.end - 0.1,
     );
     return !inDoor;
   });
 }
 
-export function canWalkTo(model: HouseModel, x: number, z: number, radius = 0.28): boolean {
+export function canWalkTo(model: HouseModel, x: number, z: number, radius = 0.42): boolean {
   if (hitsWall(model, x, z, radius)) return false;
   const pad = 0.45;
   return model.rooms.some(

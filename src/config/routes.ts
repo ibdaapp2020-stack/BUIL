@@ -15,7 +15,7 @@ export function tabFromSegment(segment?: string | null): ProjectTab {
 
 export function tabIndexFromSegment(segment?: string | null): number {
   const tab = tabFromSegment(segment);
-  return ["overview", "plans", "rooms", "model", "elements", "boq", "engineering", "reports"].indexOf(tab);
+  return ["overview", "plans", "rooms", "model", "boq", "reports"].indexOf(tab);
 }
 
 export const routes = {

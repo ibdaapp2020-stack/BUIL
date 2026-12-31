@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Table, THead, Td, Th } from "@/components/ui/table";
 import { useI18n } from "@/hooks/use-i18n";
 import { repositoryMode } from "@/repositories";
-import type { PlanElement, Room, RoomUpdateInput } from "@/types/domain";
+import type { Room, RoomUpdateInput } from "@/types/domain";
 import { formatQty } from "@/utils/boq";
 import { extractBbox } from "@/utils/floor-plan";
 import { withWaste } from "@/lib/plans/takeoffMeasure";
@@ -19,14 +19,12 @@ import { withWaste } from "@/lib/plans/takeoffMeasure";
 export function RoomsTab({
   projectId,
   rooms,
-  elements,
   onSaveRoom,
   onRecalculate,
   calcRunning,
 }: {
   projectId: string;
   rooms: Room[];
-  elements: PlanElement[];
   onSaveRoom: (roomId: string, input: RoomUpdateInput) => void;
   onRecalculate: () => void;
   calcRunning: boolean;
@@ -34,7 +32,6 @@ export function RoomsTab({
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(rooms[0]?.id ?? null);
   const selected = rooms.find((room) => room.id === selectedId) ?? rooms[0] ?? null;
-  const roomElements = elements.filter((element) => element.roomId === selected?.id);
   const withBbox = useMemo(() => rooms.filter((room) => extractBbox(room)), [rooms]);
   const [draft, setDraft] = useState<RoomUpdateInput>({});
 
@@ -170,24 +167,6 @@ export function RoomsTab({
                   ))}
                 </tbody>
               </Table>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("elements")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {roomElements.length === 0 ? (
-                <p className="text-sm text-muted">{t("noElementsYet")}</p>
-              ) : (
-                <ul className="space-y-1 text-sm">
-                  {roomElements.map((element) => (
-                    <li key={element.id}>
-                      {element.type} — {Math.round(element.confidenceScore)}% · {element.status}
-                    </li>
-                  ))}
-                </ul>
-              )}
             </CardContent>
           </Card>
         </div>

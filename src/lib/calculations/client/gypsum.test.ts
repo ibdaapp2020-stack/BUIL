@@ -20,6 +20,9 @@ describe("gypsum board takeoff", () => {
     };
     const lines = calculateRoomQuantities(room, SI_RULES);
     expect(lines.find((line) => line.itemKey === "gypsum_ceiling")?.quantity).toBe(calcGypsumBoards(23.82, SI_RULES));
+    expect(lines.find((line) => line.itemKey === "gypsum_tracks")?.quantity).toBeGreaterThan(0);
+    expect(lines.find((line) => line.itemKey === "gypsum_studs")?.quantity).toBeGreaterThan(0);
     expect(lines.find((line) => line.itemKey === "plaster")?.unit).toBe("שק");
+    expect(lines.find((line) => line.itemKey === "spackle")?.quantity).toBeGreaterThan(0);
   });
 });

@@ -35,6 +35,8 @@ describe("shared calculation engine", () => {
     expect(lines.find((line) => line.itemKey === "block15")).toBeUndefined();
     expect(lines.find((line) => line.itemKey === "block20")).toBeUndefined();
     expect(lines.find((line) => line.itemKey === "gypsum_ceiling")).toBeUndefined();
+    expect(lines.find((line) => line.itemKey === "gypsum_tracks")).toBeUndefined();
+    expect(lines.find((line) => line.itemKey === "gypsum_studs")).toBeUndefined();
     expect(lines.find((line) => line.itemKey === "concrete_mamad")?.quantity).toBeCloseTo(18 * 0.25 * 1.06, 4);
     expect(lines.find((line) => line.itemKey === "concrete_slab")?.quantity).toBeCloseTo(9 * 0.25 * 1.06, 4);
     expect(lines.find((line) => line.itemKey === "mamad_steel")?.quantity).toBeGreaterThan(0);

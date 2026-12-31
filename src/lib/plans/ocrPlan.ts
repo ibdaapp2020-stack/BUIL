@@ -4,7 +4,15 @@ import os from "os";
 import path from "path";
 import type { OcrWord } from "./types";
 
+const MAX_OCR_EDGE = 2800;
+
 let workerPromise: Promise<Worker> | null = null;
+
+function fitOcrScale(width: number, height: number, preferred: number): number {
+  const longest = Math.max(width, height) * preferred;
+  if (!(longest > MAX_OCR_EDGE)) return preferred;
+  return MAX_OCR_EDGE / Math.max(width, height, 1);
+}
 
 async function getWorker(): Promise<Worker> {
   if (!workerPromise) {
@@ -88,6 +96,31 @@ export async function ocrCropWords(
   return result.words;
 }
 
+export async function ocrTitleBlock(png: Buffer): Promise<string> {
+  const meta = await sharp(png).metadata();
+  const width = meta.width ?? 1;
+  const height = meta.height ?? 1;
+  const left = await ocrPlanLabels(png, {
+    minX: 0,
+    minY: 0,
+    maxX: Math.max(32, Math.round(width * 0.24)),
+    maxY: height - 1,
+  });
+  const right = await ocrPlanLabels(png, {
+    minX: Math.max(0, Math.round(width * 0.76)),
+    minY: 0,
+    maxX: width - 1,
+    maxY: height - 1,
+  });
+  const bottom = await ocrPlanLabels(png, {
+    minX: 0,
+    minY: Math.max(0, Math.round(height * 0.78)),
+    maxX: width - 1,
+    maxY: height - 1,
+  });
+  return `${left.text}\n${right.text}\n${bottom.text}`;
+}
+
 export async function ocrPlanLabels(
   png: Buffer,
   crop?: { minX: number; minY: number; maxX: number; maxY: number },
@@ -99,12 +132,12 @@ export async function ocrPlanLabels(
   const top = Math.max(0, Math.min(crop?.minY ?? 0, pageH - 1));
   const width = Math.max(1, Math.min((crop?.maxX ?? pageW - 1) - left + 1, pageW - left));
   const height = Math.max(1, Math.min((crop?.maxY ?? pageH - 1) - top + 1, pageH - top));
-  const scale = width < 1400 ? 2 : 1.5;
+  const scale = fitOcrScale(width, height, width < 1400 ? 2 : 1.5);
   const prepared = await sharp(png)
     .extract({ left, top, width, height })
     .grayscale()
     .normalize()
-    .resize({ width: Math.round(width * scale) })
+    .resize({ width: Math.max(32, Math.round(width * scale)) })
     .png()
     .toBuffer();
   const result = await ocrImage(prepared, "heb+eng");
@@ -141,10 +174,19 @@ async function getEngWorker(): Promise<Worker> {
   return engWorkerPromise;
 }
 
-export async function ocrImage(png: Buffer, langs: "heb+eng" | "eng" = "heb+eng"): Promise<{ text: string; words: OcrWord[] }> {
+async function recognizeOnce(png: Buffer, langs: "heb+eng" | "eng"): Promise<{ text: string; words: OcrWord[] }> {
   const worker = langs === "heb+eng" ? await getWorker() : await getEngWorker();
   const result = await worker.recognize(png, {}, { text: true, blocks: true });
   return { text: result.data.text ?? "", words: wordsFromResult(result.data) };
+}
+
+export async function ocrImage(png: Buffer, langs: "heb+eng" | "eng" = "heb+eng"): Promise<{ text: string; words: OcrWord[] }> {
+  try {
+    return await recognizeOnce(png, langs);
+  } catch {
+    await terminateOcr();
+    return recognizeOnce(png, langs);
+  }
 }
 
 function scaleWord(word: OcrWord, scale: number, dx = 0, dy = 0): OcrWord {
@@ -159,10 +201,15 @@ function scaleWord(word: OcrWord, scale: number, dx = 0, dy = 0): OcrWord {
 
 /** OCR red plan dimensions in both reading directions so vertical sizes are kept. */
 export async function ocrDimensionWords(png: Buffer): Promise<{ text: string; words: OcrWord[] }> {
+  const source = await sharp(png).metadata();
+  const sourceW = source.width ?? 1;
+  const sourceH = source.height ?? 1;
   const mask = await redDimensionMask(png);
   const meta = await sharp(mask).metadata();
   const maskW = meta.width ?? 1;
   const maskH = meta.height ?? 1;
+  const maskScaleX = maskW / sourceW;
+  const maskScaleY = maskH / sourceH;
   const rightLeft = Math.round(maskW * 0.52);
   const horizontal = await ocrImage(mask, "eng");
   const rotatedMask = await sharp(mask).rotate(90).png().toBuffer();
@@ -184,16 +231,22 @@ export async function ocrDimensionWords(png: Buffer): Promise<{ text: string; wo
     return {
       text: word.text,
       confidence: word.confidence,
-      x: dx + cy / 2 - word.h / 4,
-      y: (maskH - cx) / 2 - word.w / 4,
-      w: Math.max(8, word.h / 2),
-      h: Math.max(8, word.w / 2),
+      x: dx + cy / maskScaleY - word.h / (2 * maskScaleY),
+      y: (maskH - cx) / maskScaleX - word.w / (2 * maskScaleX),
+      w: Math.max(8, word.h / maskScaleY),
+      h: Math.max(8, word.w / maskScaleX),
     };
   };
   const words = [
-    ...horizontal.words.map((word) => scaleWord(word, 2)),
+    ...horizontal.words.map((word) => ({
+      ...word,
+      x: word.x / maskScaleX,
+      y: word.y / maskScaleY,
+      w: word.w / maskScaleX,
+      h: word.h / maskScaleY,
+    })),
     ...rotated.words.map((word) => mapRotated(word)),
-    ...rightRotated.words.map((word) => mapRotated(word, rightLeft / 2)),
+    ...rightRotated.words.map((word) => mapRotated(word, rightLeft / maskScaleX)),
   ];
   return {
     text: `${horizontal.text}\n${rotated.text}\n${rightRotated.text}`,
@@ -212,8 +265,9 @@ export async function redDimensionMask(png: Buffer): Promise<Buffer> {
     const red = r > 120 && r > g + 30 && r > b + 30;
     out[i] = red ? 0 : 255;
   }
+  const scale = fitOcrScale(info.width, info.height, 2);
   return sharp(out, { raw: { width: info.width, height: info.height, channels: 1 } })
-    .resize({ width: info.width * 2 })
+    .resize({ width: Math.max(32, Math.round(info.width * scale)) })
     .png()
     .toBuffer();
 }

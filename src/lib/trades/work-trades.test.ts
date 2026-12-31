@@ -39,6 +39,8 @@ describe("work trades", () => {
     expect(detectPlanTrade("חלונות אלומיניום")).toBe("aluminum");
     expect(detectPlanTrade("רשימת דלתות")).toBe("doors");
     expect(detectPlanTrade("ח. שינה סלון מטבח", "400.pdf")).toBe("architectural");
+    expect(detectPlanTrade("תכנית קומה 1 1:50 חלונות אלומיניום", "A101.pdf")).toBe("architectural");
+    expect(detectPlanTrade("תוכנית הריסה ח. שינה מחסן זיון", "תכניות עבודה.pdf")).toBe("architectural");
     expect(isWorkTrade("gypsum")).toBe(true);
     expect(isWorkTrade("architectural")).toBe(false);
   });

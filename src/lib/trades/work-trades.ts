@@ -35,34 +35,47 @@ export function planKindOf(plan: Plan, file?: PlanFile | null): PlanTrade {
 
 export function detectPlanTrade(text: string, fileName = ""): PlanTrade {
   const hay = `${text} ${fileName}`.toLowerCase();
+  const looksArchitectural =
+    hay.includes("שינה") ||
+    hay.includes("סלון") ||
+    hay.includes("מטבח") ||
+    hay.includes("ממ\"ד") ||
+    hay.includes("ממ״ד") ||
+    hay.includes("מחסן") ||
+    hay.includes("תוכנית הריסה") ||
+    hay.includes("תוכנית בנייה") ||
+    hay.includes("תוכנית בניה") ||
+    hay.includes("תכניות עבודה") ||
+    hay.includes("מידה") ||
+    /\b1:?\d{2,3}\b/.test(hay);
   if (hay.includes("גבס") || hay.includes("gypsum") || hay.includes("תקרת גבס") || hay.includes("תוכנית גבס")) {
     return "gypsum";
   }
   if (hay.includes("תוכנית צבע") || hay.includes("צבע קיר") || hay.includes("paint plan") || /\bpaint\b/.test(hay)) {
     return "paint";
   }
-  if (hay.includes("תוכנית ברזל") || hay.includes("זיון") || hay.includes("ברזלנות") || hay.includes("steel plan") || /\bsteel\b/.test(hay)) {
+  if (hay.includes("תוכנית ברזל") || hay.includes("ברזלנות") || hay.includes("steel plan") || (!looksArchitectural && (hay.includes("זיון") || /\bsteel\b/.test(hay)))) {
     return "steel";
   }
-  if (hay.includes("תוכנית בטון") || hay.includes("concrete plan") || /\bconcrete\b/.test(hay)) {
+  if (hay.includes("תוכנית בטון") || hay.includes("concrete plan") || (!looksArchitectural && /\bconcrete\b/.test(hay))) {
     return "concrete";
   }
   if (hay.includes("תוכנית בלוק") || hay.includes("בלוקים") || hay.includes("block plan") || hay.includes("blocks plan")) {
     return "blocks";
   }
-  if (hay.includes("אלומיניום") || hay.includes("אלומניום") || hay.includes("aluminum") || hay.includes("aluminium")) {
+  if (
+    !looksArchitectural &&
+    (hay.includes("אלומיניום") || hay.includes("אלומניום") || hay.includes("aluminum") || hay.includes("aluminium"))
+  ) {
     return "aluminum";
   }
-  if (hay.includes("תוכנית דלת") || hay.includes("רשימת דלתות") || hay.includes("door schedule") || hay.includes("doors plan")) {
+  if (
+    !looksArchitectural &&
+    (hay.includes("תוכנית דלת") || hay.includes("רשימת דלתות") || hay.includes("door schedule") || hay.includes("doors plan"))
+  ) {
     return "doors";
   }
-  if (
-    hay.includes("שינה") ||
-    hay.includes("סלון") ||
-    hay.includes("מטבח") ||
-    hay.includes("מידה") ||
-    /\b1:?\d{2,3}\b/.test(hay)
-  ) {
+  if (looksArchitectural) {
     return "architectural";
   }
   return "unknown";

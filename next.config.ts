@@ -14,11 +14,24 @@ const nextConfig: NextConfig = {
     "ioredis",
     "bcryptjs",
     "tesseract.js",
+    "tesseract.js-core",
     "pdfjs-dist",
     "@napi-rs/canvas",
     "web-ifc",
     "dxf-parser",
   ],
+  outputFileTracingIncludes: {
+    "/api/analyze-plan": [
+      "./node_modules/pdfjs-dist/legacy/build/**/*",
+      "./node_modules/pdfjs-dist/package.json",
+      "./node_modules/tesseract.js/**/*",
+      "./node_modules/tesseract.js-core/**/*",
+      "./node_modules/@napi-rs/canvas/**/*",
+      "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*",
+      "./node_modules/sharp/**/*",
+      "./node_modules/@img/**/*",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

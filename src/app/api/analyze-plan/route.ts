@@ -1,5 +1,7 @@
 import { analyzeUploadedPlan } from "@/lib/plans/analyzeUploadedPlan";
 
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   try {
     const form = await request.formData();

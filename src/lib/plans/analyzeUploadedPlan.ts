@@ -5,11 +5,13 @@ import { detectOpeningsFromPlan } from "./detectOpenings";
 import { finishPlanOpenings } from "./openingsCore";
 import { isDxfPlan, isIfcPlan } from "./fileKind";
 import { analyzeIfcBytes } from "./ifcAnalyze";
-import { ocrCrop, ocrCropWords, ocrDimensionWords, ocrPlanLabels, parseDimensionCm } from "./ocrPlan";
+import { ocrCrop, ocrCropWords, ocrDimensionWords, ocrPlanLabels, ocrTitleBlock, parseDimensionCm } from "./ocrPlan";
+import { classifyPlanPageText, selectPagesForAnalysis, type ClassifiedPlanPage } from "./pageRole";
 import { detectPlanKind, isKnownRoomLabel, matchRoomLabel } from "./roomLabels";
-import { renderPlanPages } from "./renderPlan";
+import { cropMainPlanSheet } from "./cropPlanSheet";
+import { parseDrawingRatio, renderPlanPages, scaleCmPerPxFromDrawing, type RenderedPage } from "./renderPlan";
 import { segmentRooms, type RoomSeed } from "./segmentRooms";
-import type { AnalyzedRoom, DetectedRoomBox, OcrWord, PlanAnalysisOutput } from "./types";
+import type { AnalyzedOpening, AnalyzedRoom, DetectedRoomBox, OcrWord, PlanAnalysisOutput } from "./types";
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -378,6 +380,11 @@ function roomSeedsFromWords(words: OcrWord[]): RoomSeed[] {
   return seeds;
 }
 
+function looksLikeApartmentPlan(seeds: RoomSeed[], text: string, fileName: string): boolean {
+  if (seeds.length >= 3) return true;
+  return /שינה|סלון|מטבח|ממ["״']?ד|משפחה/.test(`${text} ${fileName}`);
+}
+
 function detectCeilingHeightM(words: OcrWord[], text: string): number {
   if (/\b240\b/.test(text) || words.some((word) => parseDimensionCm(word.text) === 240)) return 2.4;
   if (/\b275\b/.test(text) || /\b270\b/.test(text)) return 2.75;
@@ -415,6 +422,80 @@ function detectScaleCmPerPx(
   return 1.2;
 }
 
+function roomKey(room: AnalyzedRoom): string {
+  return `${room.floor}:${room.name.replace(/ \d+$/, "").trim()}`;
+}
+
+function mergePlanAnalyses(
+  pages: Array<{ analysis: PlanAnalysisOutput; classified: ClassifiedPlanPage }>,
+  pageCount: number,
+): PlanAnalysisOutput {
+  const ranked = [...pages].sort((a, b) => {
+    if (b.classified.priority !== a.classified.priority) return b.classified.priority - a.classified.priority;
+    return b.analysis.rooms.length - a.analysis.rooms.length;
+  });
+  const primary = ranked[0]?.analysis;
+  if (!primary) {
+    return { kind: "unknown", ceilingHeightM: 2.6, rooms: [], openings: [], notes: ["empty-file"], source: "ocr-geometry" };
+  }
+  const rooms: AnalyzedRoom[] = [];
+  const seen = new Set<string>();
+  const addedFrom = new Map<string, number>();
+  for (const page of ranked) {
+    for (const room of page.analysis.rooms) {
+      const key = roomKey(room);
+      if (seen.has(key)) continue;
+      if (rooms.length > 0 && room.name.startsWith("חלל")) continue;
+      seen.add(key);
+      addedFrom.set(room.name, page.classified.pageNumber);
+      rooms.push(room);
+    }
+  }
+  const openings: AnalyzedOpening[] = [];
+  const openingKeys = new Set<string>();
+  for (const page of ranked) {
+    for (const opening of page.analysis.openings ?? []) {
+      const roomName = opening.roomName ?? "";
+      const sourcePage = addedFrom.get(roomName);
+      if (page !== ranked[0] && sourcePage !== page.classified.pageNumber) continue;
+      const key = `${opening.type}:${roomName}:${opening.bbox.join(",")}`;
+      if (openingKeys.has(key)) continue;
+      openingKeys.add(key);
+      openings.push(opening);
+    }
+  }
+  const notes = [
+    `${pageCount} pages`,
+    `analyzed ${pages.map((page) => page.classified.pageNumber).join(",")}`,
+    ...ranked.flatMap((page) => page.analysis.notes.map((note) => `p${page.classified.pageNumber} ${note}`)),
+  ];
+  const hasArchitecturalRooms = rooms.some((room) =>
+    ["bedroom", "living", "kitchen", "mamad", "bathroom", "balcony"].includes(room.roomType),
+  );
+  const kind = hasArchitecturalRooms || ranked.some((page) => page.analysis.kind === "architectural")
+    ? "architectural"
+    : primary.kind === "unknown" && rooms.length >= 3
+      ? "architectural"
+      : primary.kind;
+  return {
+    kind,
+    ceilingHeightM: primary.ceilingHeightM,
+    rooms,
+    openings,
+    notes,
+    source: "ocr-geometry",
+  };
+}
+
+async function classifyRenderedPages(pages: RenderedPage[]): Promise<ClassifiedPlanPage[]> {
+  const classified: ClassifiedPlanPage[] = [];
+  for (const page of pages) {
+    const text = await ocrTitleBlock(page.png).catch(() => "");
+    classified.push(classifyPlanPageText(text, page.pageNumber));
+  }
+  return classified;
+}
+
 export async function analyzeUploadedPlan(
   bytes: Uint8Array,
   mime: string,
@@ -427,11 +508,57 @@ export async function analyzeUploadedPlan(
     return analyzeIfcBytes(bytes, fileName);
   }
   const pages = await renderPlanPages(bytes, mime, fileName);
-  const page = pages[0];
-  if (!page) {
+  if (pages.length === 0) {
     return { kind: "unknown", ceilingHeightM: 2.6, rooms: [], openings: [], notes: ["empty-file"], source: "ocr-geometry" };
   }
+  if (pages.length === 1) {
+    const title = await ocrTitleBlock(pages[0]!.png).catch(() => "");
+    return analyzeRenderedPage(await cropMainPlanSheet(pages[0]!), fileName, 1, title);
+  }
 
+  const classified = await classifyRenderedPages(pages);
+  const selected = selectPagesForAnalysis(classified);
+  const analyzed: Array<{ analysis: PlanAnalysisOutput; classified: ClassifiedPlanPage }> = [];
+  for (const item of selected) {
+    const page = pages.find((entry) => entry.pageNumber === item.pageNumber);
+    if (!page) continue;
+    try {
+      const analysis = await analyzeRenderedPage(await cropMainPlanSheet(page), fileName, item.floor, item.text);
+      if (analysis.rooms.length > 0) analyzed.push({ analysis, classified: item });
+    } catch {
+      // Keep going so one bad sheet does not fail the whole set.
+    }
+  }
+  if (analyzed.length === 0) {
+    for (const page of pages) {
+      try {
+        const analysis = await analyzeRenderedPage(
+          await cropMainPlanSheet(page),
+          fileName,
+          1,
+          classified.find((entry) => entry.pageNumber === page.pageNumber)?.text ?? "",
+        );
+        if (analysis.rooms.length > 0) {
+          analyzed.push({
+            analysis,
+            classified: classified.find((item) => item.pageNumber === page.pageNumber) ?? classifyPlanPageText("", page.pageNumber),
+          });
+          break;
+        }
+      } catch {
+        // Try the next sheet.
+      }
+    }
+  }
+  return mergePlanAnalyses(analyzed, pages.length);
+}
+
+async function analyzeRenderedPage(
+  page: RenderedPage,
+  fileName: string,
+  floor: number,
+  sheetText = "",
+): Promise<PlanAnalysisOutput> {
   const preview = await segmentRooms(page.png, { closeRadius: 2, doorPx: 80, cmPerPx: 1.2 });
   const envelope = preview.building;
   const roomUnion = preview.rooms.reduce<{ minX: number; minY: number; maxX: number; maxY: number } | null>((acc, room) => {
@@ -448,9 +575,13 @@ export async function analyzeUploadedPlan(
     ocrDimensionWords(page.png),
   ]);
 
-  const kind = detectPlanKind(`${labels.text}\n${dimensions.text}`, fileName);
+  const kind = detectPlanKind(`${sheetText}\n${labels.text}\n${dimensions.text}`, fileName);
   const ceilingHeightM = detectCeilingHeightM(dimensions.words, `${labels.text} ${dimensions.text}`);
-  const cmPerPx = detectScaleCmPerPx(dimensions.words, roomUnion ?? envelope, page);
+  const measuredScale = detectScaleCmPerPx(dimensions.words, roomUnion ?? envelope, page);
+  const wideSheet = (page.pdfWidth ?? 0) / Math.max(page.pdfHeight ?? 1, 1) > 1.55;
+  const drawingRatio = parseDrawingRatio(`${sheetText} ${labels.text}`) ?? (wideSheet ? 50 : null);
+  const sheetScale = drawingRatio ? scaleCmPerPxFromDrawing(page, drawingRatio) : null;
+  const cmPerPx = measuredScale !== 1.2 ? measuredScale : (sheetScale ?? measuredScale);
   const doorPx = Math.max(52, Math.min(84, Math.round(90 / cmPerPx)));
   const cropSeedWords = (
     await Promise.all(
@@ -497,7 +628,7 @@ export async function analyzeUploadedPlan(
       box,
       room: {
         name,
-        floor: 1,
+        floor,
         areaM2,
         lengthM,
         widthM,
@@ -522,14 +653,17 @@ export async function analyzeUploadedPlan(
     };
   });
 
-  const mamadCandidate = (
-    await Promise.all(
-      mapped.map(async (item) => ({ item, score: await mamadWallScore(page.png, item.box) })),
-    )
-  )
-    .filter((entry) => entry.item.room.areaM2 >= 5 && entry.item.room.areaM2 <= 16 && !entry.item.room.isExternal && !entry.item.room.isStorage)
-    .sort((a, b) => b.score - a.score)[0];
-  const closetSeed = seeds.find((seed) => /ארונות|ארון/.test(seed.key));
+  const apartmentLike = looksLikeApartmentPlan(seeds, `${labels.text}\n${dimensions.text}`, fileName);
+  const mamadCandidate = apartmentLike
+    ? (
+        await Promise.all(
+          mapped.map(async (item) => ({ item, score: await mamadWallScore(page.png, item.box) })),
+        )
+      )
+        .filter((entry) => entry.item.room.areaM2 >= 5 && entry.item.room.areaM2 <= 16 && !entry.item.room.isExternal && !entry.item.room.isStorage)
+        .sort((a, b) => b.score - a.score)[0]
+    : undefined;
+  const closetSeed = apartmentLike ? seeds.find((seed) => /ארונות|ארון/.test(seed.key)) : undefined;
   if (closetSeed) {
     const closet = mapped.find(
       (item) => closetSeed.x >= item.box.minX && closetSeed.x <= item.box.maxX && closetSeed.y >= item.box.minY && closetSeed.y <= item.box.maxY,
@@ -551,7 +685,7 @@ export async function analyzeUploadedPlan(
   if (mamadCandidate && mamadCandidate.score >= 0.14 && !mamadCandidate.item.room.isStorage && !mapped.some((item) => item.room.isMamad)) {
     mamadCandidate.item.room = applyRoomIdentity(mamadCandidate.item.room, 'ממ"ד', "mamad");
   }
-  if (!mapped.some((item) => item.room.isKitchen)) {
+  if (apartmentLike && !mapped.some((item) => item.room.isKitchen)) {
     const kitchen = mapped
       .filter(
         (item) =>
@@ -567,13 +701,15 @@ export async function analyzeUploadedPlan(
       .sort((a, b) => b.room.areaM2 - a.room.areaM2)[0];
     if (kitchen) kitchen.room = applyRoomIdentity(kitchen.room, "מטבח", "kitchen");
   }
-  const unnamedBedroom = mapped.find(
-    (item) => item.room.name.startsWith("חלל") && item.room.areaM2 >= 6 && item.room.areaM2 <= 14 && item.box.minY > buildingBottomGuess(mapped),
-  );
+  const unnamedBedroom = apartmentLike
+    ? mapped.find(
+        (item) => item.room.name.startsWith("חלל") && item.room.areaM2 >= 6 && item.room.areaM2 <= 14 && item.box.minY > buildingBottomGuess(mapped),
+      )
+    : undefined;
   if (unnamedBedroom && mapped.filter((item) => item.room.roomType === "bedroom").length < 4) {
     unnamedBedroom.room = applyRoomIdentity(unnamedBedroom.room, "ח. שינה", "bedroom");
   }
-  for (const item of mapped) {
+  for (const item of apartmentLike ? mapped : []) {
     if (!item.room.name.startsWith("חלל") && !item.room.isBathroom) continue;
     if (item.room.areaM2 >= 1.6 && item.room.areaM2 <= 4.4 && item.box.maxX < page.width * 0.42 && item.box.minY > page.height * 0.48 && item.box.maxY < page.height * 0.66) {
       item.room = applyRoomIdentity(item.room, "שירותים", "bathroom");
@@ -656,7 +792,7 @@ export async function analyzeUploadedPlan(
     item.room.ceilingAreaM2 = item.room.areaM2;
     item.room.wallAreaM2 = wallAreaFromSize(size.lengthM, size.widthM, ceilingHeightM, wallFlags(item.room));
   }
-  if (!mapped.some((item) => item.room.roomType === "service" || item.room.name.startsWith("ח. שירות"))) {
+  if (apartmentLike && !mapped.some((item) => item.room.roomType === "service" || item.room.name.startsWith("ח. שירות"))) {
     const rightBedrooms = mapped
       .filter((item) => item.room.roomType === "bedroom" && item.box.minX > page.width * 0.52)
       .sort((a, b) => a.box.minY - b.box.minY);
@@ -696,7 +832,7 @@ export async function analyzeUploadedPlan(
             box,
             room: {
               name: "ח. שירות",
-              floor: 1,
+              floor,
               areaM2,
               lengthM: round2(Math.max(widthDim, heightDim) / 100),
               widthM: round2(Math.min(widthDim, heightDim) / 100),
@@ -722,14 +858,18 @@ export async function analyzeUploadedPlan(
   const wcDims = dimensions.words
     .map((word) => ({ value: parseDimensionCm(word.text), x: word.x + word.w / 2, y: word.y + word.h / 2 }))
     .filter((item): item is { value: number; x: number; y: number } => item.value != null && item.x < page.width * 0.42 && item.y > page.height * 0.48 && item.y < page.height * 0.66);
-  const wcLong = wcDims.find((item) => item.value >= 190 && item.value <= 210) ?? { value: 201, x: page.width * 0.24, y: page.height * 0.56 };
-  const wcShort = wcDims.find((item) => item.value >= 140 && item.value <= 190) ?? { value: 170, x: page.width * 0.24, y: page.height * 0.56 };
-  for (let i = mapped.length - 1; i >= 0; i -= 1) {
-    const item = mapped[i]!;
-    if (!item.room.name.startsWith("חלל")) continue;
-    const cy = (item.box.minY + item.box.maxY) / 2;
-    const cx = (item.box.minX + item.box.maxX) / 2;
-    if (cy > page.height * 0.52 && cy < page.height * 0.64 && cx < page.width * 0.5) mapped.splice(i, 1);
+  const wcLongFound = wcDims.find((item) => item.value >= 190 && item.value <= 210);
+  const wcShortFound = wcDims.find((item) => item.value >= 140 && item.value <= 190);
+  const wcLong = wcLongFound ?? (apartmentLike ? { value: 201, x: page.width * 0.24, y: page.height * 0.56 } : undefined);
+  const wcShort = wcShortFound ?? (apartmentLike ? { value: 170, x: page.width * 0.24, y: page.height * 0.56 } : undefined);
+  if (apartmentLike) {
+    for (let i = mapped.length - 1; i >= 0; i -= 1) {
+      const item = mapped[i]!;
+      if (!item.room.name.startsWith("חלל")) continue;
+      const cy = (item.box.minY + item.box.maxY) / 2;
+      const cx = (item.box.minX + item.box.maxX) / 2;
+      if (cy > page.height * 0.52 && cy < page.height * 0.64 && cx < page.width * 0.5) mapped.splice(i, 1);
+    }
   }
   const existingWc = mapped.find((item) => item.room.name.startsWith("שירותים"));
   if (wcLong && wcShort && existingWc) {
@@ -739,7 +879,7 @@ export async function analyzeUploadedPlan(
     existingWc.room.ceilingAreaM2 = existingWc.room.areaM2;
     existingWc.room.wallAreaM2 = wallAreaFromSize(existingWc.room.lengthM, existingWc.room.widthM, ceilingHeightM, wallFlags(existingWc.room));
   }
-  if (wcLong && wcShort && !existingWc) {
+  if (apartmentLike && wcLong && wcShort && !existingWc) {
     const widthPx = Math.round(wcShort.value / cmPerPx);
     const heightPx = Math.round(wcLong.value / cmPerPx);
     const cx = Math.round(wcShort.x);
@@ -765,7 +905,7 @@ export async function analyzeUploadedPlan(
         box,
         room: {
           name: "שירותים",
-          floor: 1,
+          floor,
           areaM2,
           lengthM: round2(Math.max(wcLong.value, wcShort.value) / 100),
           widthM: round2(Math.min(wcLong.value, wcShort.value) / 100),
@@ -794,11 +934,12 @@ export async function analyzeUploadedPlan(
   const balconyArea = kept.filter((room) => room.isExternal).reduce((sum, room) => sum + room.areaM2, 0);
   const measuredCeiling = kept.reduce((sum, room) => sum + room.ceilingAreaM2, 0);
   const targetCeiling = Math.max(0, envelopeArea - balconyArea);
-  if (kept.length < 6 && targetCeiling > 8 && measuredCeiling < targetCeiling * 0.9) {
+  const namedRooms = kept.some((room) => !room.name.startsWith("חלל"));
+  if ((namedRooms || cmPerPx !== 1.2) && kept.length < 6 && targetCeiling > 8 && measuredCeiling < targetCeiling * 0.9) {
     const remainder = round2(targetCeiling - measuredCeiling);
     kept.push({
       name: "יתרת תקרה",
-      floor: 1,
+      floor,
       areaM2: remainder,
       wallAreaM2: 0,
       ceilingAreaM2: remainder,

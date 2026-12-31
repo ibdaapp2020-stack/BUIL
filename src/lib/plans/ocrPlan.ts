@@ -14,12 +14,32 @@ function fitOcrScale(width: number, height: number, preferred: number): number {
   return MAX_OCR_EDGE / Math.max(width, height, 1);
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function getWorker(): Promise<Worker> {
   if (!workerPromise) {
     workerPromise = (async () => {
-      const worker = await createWorker("heb+eng", 1, {
-        cachePath: path.join(os.tmpdir(), "kammut-tess"),
-      });
+      const worker = await withTimeout(
+        createWorker("heb+eng", 1, {
+          cachePath: path.join(os.tmpdir(), "kammut-tess"),
+        }),
+        90000,
+        "OCR_WORKER_TIMEOUT",
+      );
       await worker.setParameters({
         user_defined_dpi: "300",
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
@@ -158,9 +178,13 @@ let engWorkerPromise: Promise<Worker> | null = null;
 async function getEngWorker(): Promise<Worker> {
   if (!engWorkerPromise) {
     engWorkerPromise = (async () => {
-      const worker = await createWorker("eng", 1, {
-        cachePath: path.join(os.tmpdir(), "kammut-tess"),
-      });
+      const worker = await withTimeout(
+        createWorker("eng", 1, {
+          cachePath: path.join(os.tmpdir(), "kammut-tess"),
+        }),
+        90000,
+        "OCR_WORKER_TIMEOUT",
+      );
       await worker.setParameters({
         user_defined_dpi: "200",
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
@@ -176,7 +200,7 @@ async function getEngWorker(): Promise<Worker> {
 
 async function recognizeOnce(png: Buffer, langs: "heb+eng" | "eng"): Promise<{ text: string; words: OcrWord[] }> {
   const worker = langs === "heb+eng" ? await getWorker() : await getEngWorker();
-  const result = await worker.recognize(png, {}, { text: true, blocks: true });
+  const result = await withTimeout(worker.recognize(png, {}, { text: true, blocks: true }), 60000, "OCR_TIMEOUT");
   return { text: result.data.text ?? "", words: wordsFromResult(result.data) };
 }
 

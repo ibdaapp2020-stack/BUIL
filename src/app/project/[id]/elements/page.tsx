@@ -1,6 +1,7 @@
-import { redirect } from "next/navigation";
+"use client";
 
-export default async function ProjectElementsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  redirect(`/project/${id}`);
+import { ProjectRoute } from "@/features/projects/screens/project-route";
+
+export default function ProjectElementsPage() {
+  return <ProjectRoute tab="elements" />;
 }

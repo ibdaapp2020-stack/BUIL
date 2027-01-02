@@ -15,7 +15,10 @@ import {
   type HouseModel,
   type WallDetails,
 } from "@/lib/model3d/house-model";
-import { makeConcreteStructure, makeGypsumCeiling, makeMamadWalls, makePaintedWalls, makeSteelFrame } from "@/lib/model3d/trade-meshes";
+import { makeConcreteStructure, makeGypsumCeiling, makeMamadWalls, makePaintedWalls, makeRebarCage, makeSteelFrame } from "@/lib/model3d/trade-meshes";
+import { formatRebarLayout, type RebarLayout } from "@/lib/plans/rebarParse";
+import { floorLabel } from "@/lib/plans/floorDetect";
+import { stageFromTrade, type BuildStage } from "@/lib/plans/buildStages";
 import type { WorkTrade } from "@/lib/trades/work-trades";
 import type { Room } from "@/types/domain";
 
@@ -35,7 +38,13 @@ interface WallPick extends WallDetails {
   type: "wall";
 }
 
-type ViewerPick = OpeningPick | WallPick;
+interface RebarPick {
+  type: "rebar";
+  kind: "slab" | "wall" | "column";
+  detail: string;
+}
+
+type ViewerPick = OpeningPick | WallPick | RebarPick;
 
 function formatCm(meters: number, unitLabel: string): string {
   return `${Math.round(meters * 100)} ${unitLabel}`;
@@ -82,6 +91,8 @@ export function HouseViewer({
   unitLabel,
   areaUnitLabel,
   trade = "all",
+  stage,
+  rebar = null,
 }: {
   rooms: Room[];
   orbitLabel: string;
@@ -109,7 +120,10 @@ export function HouseViewer({
   unitLabel: string;
   areaUnitLabel: string;
   trade?: ViewerTrade;
+  stage?: BuildStage;
+  rebar?: RebarLayout | null;
 }) {
+  const viewStage = stage ?? stageFromTrade(trade);
   const hostRef = useRef<HTMLDivElement>(null);
   const modeRef = useRef<ViewMode>("orbit");
   const ceilingRef = useRef(false);
@@ -128,6 +142,12 @@ export function HouseViewer({
   }
 
   useEffect(() => {
+    if (viewStage !== "finishes" && viewStage !== "complete" && mode === "walk") {
+      setMode("orbit");
+    }
+  }, [mode, viewStage]);
+
+  useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
 
@@ -141,9 +161,9 @@ export function HouseViewer({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#dbeafe");
-    scene.fog = new THREE.Fog("#dbeafe", 28, 70);
+    scene.fog = new THREE.Fog("#dbeafe", Math.max(28, model.height * 2), Math.max(70, model.height * 6 + 40));
 
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 120);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.08, Math.max(120, model.height * 8 + 40));
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
@@ -162,17 +182,20 @@ export function HouseViewer({
     sun.castShadow = true;
     scene.add(sun);
     const roomLights = new THREE.Group();
-    for (const room of model.rooms) {
+    const lightRooms = model.rooms.length > 24
+      ? model.rooms.filter((room) => !room.external).slice(0, 12)
+      : model.rooms;
+    for (const room of lightRooms) {
       if (room.external) continue;
       const light = new THREE.PointLight("#fff8ee", 1.05, Math.max(6, Math.max(room.width, room.depth) * 2.4), 1.4);
-      light.position.set(room.x + room.width / 2, Math.max(1.9, room.height - 0.28), room.z + room.depth / 2);
+      light.position.set(room.x + room.width / 2, room.yBase + Math.max(1.9, room.height - 0.28), room.z + room.depth / 2);
       roomLights.add(light);
     }
     scene.add(roomLights);
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.max(40, model.width + 16), Math.max(40, model.depth + 16)),
-      new THREE.MeshStandardMaterial({ color: "#86a36b", roughness: 1 }),
+      new THREE.MeshStandardMaterial({ color: viewStage === "site" ? "#a3845b" : "#86a36b", roughness: 1 }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(model.width / 2, -0.02, model.depth / 2);
@@ -191,7 +214,7 @@ export function HouseViewer({
         new THREE.BoxGeometry(room.width, 0.06, room.depth),
         new THREE.MeshStandardMaterial({ map: tile, color: "#eceae6", roughness: 0.7 }),
       );
-      floor.position.set(room.x + room.width / 2, 0.03, room.z + room.depth / 2);
+      floor.position.set(room.x + room.width / 2, room.yBase + 0.03, room.z + room.depth / 2);
       floor.receiveShadow = true;
       floors.add(floor);
 
@@ -199,18 +222,38 @@ export function HouseViewer({
         new THREE.BoxGeometry(room.width, 0.05, room.depth),
         new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.95, emissive: "#f8fafc", emissiveIntensity: 0.22 }),
       );
-      ceiling.position.set(room.x + room.width / 2, room.height, room.z + room.depth / 2);
+      ceiling.position.set(room.x + room.width / 2, room.yBase + room.height, room.z + room.depth / 2);
       ceilings.add(ceiling);
 
-      const sprite = makeLabel(room.name);
-      sprite.position.set(room.x + room.width / 2, 1.55, room.z + room.depth / 2);
-      labels.add(sprite);
+      const multiFloor = model.rooms.some((item) => item.floorNo !== room.floorNo);
+      const showLabel = model.rooms.length <= 40 || !room.name.startsWith("חלל");
+      if (showLabel) {
+        const sprite = makeLabel(multiFloor ? `${floorLabel(room.floorNo)} · ${room.name}` : room.name);
+        sprite.position.set(room.x + room.width / 2, room.yBase + 1.55, room.z + room.depth / 2);
+        labels.add(sprite);
+      }
+    }
+    const slabMaterial = new THREE.MeshStandardMaterial({ color: "#d6d3d1", roughness: 0.92 });
+    for (const slab of model.slabs) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(slab.width + 0.35, slab.thickness, slab.depth + 0.35), slabMaterial);
+      plate.position.set(slab.x + slab.width / 2, slab.y + slab.thickness / 2, slab.z + slab.depth / 2);
+      plate.receiveShadow = true;
+      plate.castShadow = true;
+      floors.add(plate);
     }
     scene.add(floors, labels, ceilings);
 
-    const showBlocks = trade === "all" || trade === "blocks";
-    const showPaint = trade === "paint";
-    const showPlainWalls = trade === "gypsum" || trade === "steel" || trade === "concrete" || trade === "aluminum" || trade === "doors";
+    const showSite = viewStage === "site";
+    const showStructure = viewStage === "structure" || viewStage === "complete";
+    const showBlocks = viewStage === "masonry" || viewStage === "openings" || viewStage === "complete";
+    const showPaint = viewStage === "finishes";
+    const showPlainWalls = viewStage === "finishes";
+    const showOpenings = viewStage === "openings" || viewStage === "finishes" || viewStage === "complete";
+    const showGypsum = viewStage === "finishes" || viewStage === "complete";
+    if (showSite) {
+      labels.visible = false;
+      ceilings.visible = false;
+    }
     const masonry = new THREE.Group();
     const painted = makePaintedWalls(model);
     const plainWalls = makeWallCores(model);
@@ -218,12 +261,14 @@ export function HouseViewer({
     const gypsum = makeGypsumCeiling(model);
     const concrete = makeConcreteStructure(model);
     const steel = makeSteelFrame(model);
+    const rebarCage = rebar ? makeRebarCage(model, rebar) : new THREE.Group();
     if (showBlocks) {
       masonry.add(makeWallCores(model));
-      masonry.add(makeRealisticWalls(model));
+      if (model.blocks.length > 0) masonry.add(makeRealisticWalls(model));
     }
-    scene.add(masonry, painted, plainWalls, mamadWalls, gypsum, concrete, steel);
+    scene.add(masonry, painted, plainWalls, mamadWalls, gypsum, concrete, steel, rebarCage);
     const openings = makeOpenings(model, trade === "doors" ? "doors" : trade === "aluminum" ? "aluminum" : "all");
+    openings.visible = showOpenings;
     scene.add(openings);
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -231,12 +276,12 @@ export function HouseViewer({
     const orbit = new OrbitControls(camera, renderer.domElement);
     orbit.enableDamping = true;
     const orbitHome = {
-      x: model.width * 1.15,
-      y: Math.max(8, model.height * 3.2),
-      z: model.depth * 1.25,
+      x: model.width * 1.45,
+      y: Math.max(6, model.height * 0.42 + 5),
+      z: model.depth * 1.55,
     };
     const resetOrbit = () => {
-      orbit.target.set(model.width / 2, 1.1, model.depth / 2);
+      orbit.target.set(model.width / 2, Math.max(1.2, model.height / 2), model.depth / 2);
       camera.position.set(orbitHome.x, orbitHome.y, orbitHome.z);
       orbit.update();
     };
@@ -312,6 +357,16 @@ export function HouseViewer({
           setPicked({ type: "opening", ...opening });
           return;
         }
+        const rebarKind = hit.object.userData.rebar as RebarPick["kind"] | undefined;
+        if (rebarKind && rebar) {
+          const text = formatRebarLayout(rebar);
+          setPicked({
+            type: "rebar",
+            kind: rebarKind,
+            detail: rebarKind === "slab" ? text.slab : rebarKind === "column" ? text.column : text.wall,
+          });
+          return;
+        }
         if (!hit.object.userData.wall) break;
         const wall = wallAtPoint(model, hit.point.x, hit.point.y, hit.point.z);
         if (wall) {
@@ -336,18 +391,22 @@ export function HouseViewer({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const walk = modeRef.current === "walk";
-      const finishedInterior = walk && (trade === "all" || trade === "paint");
-      masonry.visible = showBlocks && !finishedInterior;
-      painted.visible = showPaint || finishedInterior;
-      plainWalls.visible = showPlainWalls && !finishedInterior;
-      mamadWalls.visible = true;
-      gypsum.visible = (trade === "all" || trade === "gypsum") && !(walk && trade === "all");
-      concrete.visible = trade === "concrete" || (trade === "all" && !walk);
-      steel.visible = trade === "steel" || (trade === "all" && !walk);
+      const finishedInterior = walk && (viewStage === "complete" || viewStage === "finishes");
+      masonry.visible = showBlocks && !finishedInterior && !showSite;
+      painted.visible = (showPaint || finishedInterior) && !showSite;
+      plainWalls.visible = showPlainWalls && !finishedInterior && !showSite;
+      mamadWalls.visible = !showSite;
+      gypsum.visible = showGypsum && !(walk && viewStage === "complete") && !showSite;
+      concrete.visible = showStructure && !walk && !showSite;
+      steel.visible = !rebar && showStructure && !walk && !showSite;
+      rebarCage.visible = Boolean(rebar) && showStructure && !walk && !showSite;
+      openings.visible = showOpenings && !showSite;
+      ground.visible = true;
       roomLights.visible = walk;
       sun.castShadow = !walk;
-      ceilings.visible = walk || (ceilingRef.current && !walk && trade !== "gypsum" && trade !== "all");
-      labels.visible = !walk;
+      ceilings.visible = !showSite && (walk || (ceilingRef.current && !walk && viewStage !== "complete" && viewStage !== "finishes"));
+      labels.visible = !walk && !showSite;
+      floors.visible = true;
       const nextFov = walk ? 68 : 62;
       if (camera.fov !== nextFov) {
         camera.fov = nextFov;
@@ -381,16 +440,18 @@ export function HouseViewer({
         }
         const nextX = player.x + dx;
         const nextZ = player.z + dz;
-        if (canWalkTo(model, nextX, player.z)) player.x = nextX;
-        if (canWalkTo(model, player.x, nextZ)) player.z = nextZ;
-        camera.position.set(player.x, 1.62, player.z);
+        const walkFloor = model.spawn.floorNo;
+        const walkY = (model.rooms.find((room) => room.floorNo === walkFloor)?.yBase ?? 0) + 1.62;
+        if (canWalkTo(model, nextX, player.z, 0.42, walkFloor)) player.x = nextX;
+        if (canWalkTo(model, player.x, nextZ, 0.42, walkFloor)) player.z = nextZ;
+        camera.position.set(player.x, walkY, player.z);
         const look = new THREE.Vector3(
           player.x - Math.sin(player.yaw) * Math.cos(player.pitch),
-          1.62 + Math.sin(player.pitch),
+          walkY + Math.sin(player.pitch),
           player.z - Math.cos(player.yaw) * Math.cos(player.pitch),
         );
         camera.lookAt(look);
-        const current = roomAt(model, player.x, player.z);
+        const current = roomAt(model, player.x, player.z, walkFloor);
         setHere((prev) => (prev === (current?.name ?? null) ? prev : current?.name ?? null));
       }
       lastMode = modeRef.current;
@@ -423,7 +484,7 @@ export function HouseViewer({
       });
       host.removeChild(renderer.domElement);
     };
-  }, [model, trade, blockKind]);
+  }, [model, trade, viewStage, blockKind, rebar]);
 
   if (!model) {
     return <p className="text-sm text-muted">{emptyLabel}</p>;
@@ -441,15 +502,19 @@ export function HouseViewer({
         >
           {orbitLabel}
         </Button>
-        <Button variant={mode === "walk" ? "primary" : "outline"} onClick={() => setMode("walk")}>
-          {walkLabel}
-        </Button>
-        <Button variant={showCeiling ? "primary" : "outline"} onClick={() => setShowCeiling((value) => !value)}>
-          {ceilingLabel}
-        </Button>
+        {(viewStage === "finishes" || viewStage === "complete") && (
+          <Button variant={mode === "walk" ? "primary" : "outline"} onClick={() => setMode("walk")}>
+            {walkLabel}
+          </Button>
+        )}
+        {(viewStage === "finishes" || viewStage === "complete") && (
+          <Button variant={showCeiling ? "primary" : "outline"} onClick={() => setShowCeiling((value) => !value)}>
+            {ceilingLabel}
+          </Button>
+        )}
         {here && mode === "walk" && <span className="text-sm font-semibold text-primary">{here}</span>}
       </div>
-      {(trade === "all" || trade === "blocks") && (
+      {(viewStage === "masonry" || viewStage === "complete") && (
         <BlockPicker label={blockTypeLabel} value={blockKind} labels={blockLabels} onChange={setBlockKind} />
       )}
       {mode === "walk" && <p className="text-sm text-muted">{walkHint}</p>}
@@ -471,6 +536,11 @@ export function HouseViewer({
                     {sillLabel}: {formatCm(picked.sillM, unitLabel)}
                   </p>
                 )}
+              </>
+            ) : picked.type === "rebar" ? (
+              <>
+                <p className="font-bold">{picked.kind === "slab" ? "זיון תקרה" : picked.kind === "column" ? "זיון עמוד" : "זיון קיר"}</p>
+                <p>{picked.detail}</p>
               </>
             ) : (
               <>
@@ -581,7 +651,7 @@ function makeWallCores(model: HouseModel): THREE.Group {
     const height = solid.top - solid.bottom;
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(solid.axis === "x" ? length : solid.thickness, height, solid.axis === "x" ? solid.thickness : length),
-      new THREE.MeshStandardMaterial({ color: solid.color, roughness: 0.86 }),
+      new THREE.MeshStandardMaterial({ color: solid.mamad ? "#9ca3af" : "#8a8178", roughness: 0.86 }),
     );
     mesh.position.set(
       solid.axis === "x" ? (solid.start + solid.end) / 2 : solid.fixed,

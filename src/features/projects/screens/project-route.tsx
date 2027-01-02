@@ -27,7 +27,7 @@ function ProjectRouteInner({ tab, trade }: { tab: ProjectTab; trade?: string }) 
       crumbs={[
         { href: routes.projects, label: t("projects") },
         { href: routes.project(params.id), label: t("project") },
-        { label: isWorkTrade(activeTrade) ? t("worksTab") : tabLabel(tab, t) },
+        { label: isWorkTrade(activeTrade) ? t("stagesTab") : tabLabel(tab, t) },
       ]}
     >
       <ProjectShellScreen projectId={params.id} tab={tab} trade={activeTrade} />
@@ -37,12 +37,12 @@ function ProjectRouteInner({ tab, trade }: { tab: ProjectTab; trade?: string }) 
 
 function tabLabel(
   tab: ProjectTab,
-  t: (key: "worksTab" | "plansSection" | "rooms" | "model3d" | "boq" | "reports") => string,
+  t: (key: "stagesTab" | "plansSection" | "rooms" | "model3d" | "boq" | "reports") => string,
 ) {
   if (tab === "plans") return t("plansSection");
   if (tab === "rooms") return t("rooms");
   if (tab === "model") return t("model3d");
   if (tab === "boq") return t("boq");
   if (tab === "reports") return t("reports");
-  return t("worksTab");
+  return t("stagesTab");
 }

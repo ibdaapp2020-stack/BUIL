@@ -15,10 +15,13 @@ export const DOOR_HEIGHT_M = 2.1;
 export const WINDOW_WIDTH_M = 1.2;
 export const WINDOW_SILL_M = 0.9;
 export const WINDOW_HEIGHT_M = 1.2;
+export const SLAB_THICKNESS_M = 0.2;
 
 export interface HouseRoom {
   id: string;
   name: string;
+  floorNo: number;
+  yBase: number;
   x: number;
   z: number;
   width: number;
@@ -39,6 +42,8 @@ export interface WallSegment {
   external: boolean;
   mamad: boolean;
   thickness: number;
+  yBase: number;
+  height: number;
   openings: Array<{ start: number; end: number; bottom: number; top: number }>;
 }
 
@@ -67,15 +72,26 @@ export interface WallSolid {
   mamad: boolean;
 }
 
+export interface FloorSlab {
+  floorNo: number;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  y: number;
+  thickness: number;
+}
+
 export interface HouseModel {
   rooms: HouseRoom[];
   walls: WallSegment[];
   blocks: BlockInstance[];
   solids: WallSolid[];
+  slabs: FloorSlab[];
   width: number;
   depth: number;
   height: number;
-  spawn: { x: number; z: number; yaw: number };
+  spawn: { x: number; z: number; yaw: number; floorNo: number };
 }
 
 export interface WallDetails {
@@ -264,6 +280,8 @@ function addSegment(
     external,
     thickness: external ? EXTERNAL_THICKNESS_M : INTERNAL_THICKNESS_M,
     mamad: false,
+    yBase: 0,
+    height: 2.6,
     openings: [],
   });
 }
@@ -452,7 +470,42 @@ function buildSolids(walls: WallSegment[], height: number, kind: BlockKind): Wal
   return solids;
 }
 
-export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_KIND): HouseModel | null {
+function liftFloor(model: HouseModel, yBase: number, floorNo: number): HouseModel {
+  return {
+    ...model,
+    rooms: model.rooms.map((room) => ({ ...room, floorNo, yBase })),
+    walls: model.walls.map((wall) => ({ ...wall, yBase, height: model.height })),
+    blocks: model.blocks.map((block) => ({ ...block, y: block.y + yBase })),
+    solids: model.solids.map((solid) => ({ ...solid, bottom: solid.bottom + yBase, top: solid.top + yBase })),
+    slabs: model.slabs.map((slab) => ({ ...slab, floorNo, y: slab.y + yBase })),
+    height: model.height + yBase,
+  };
+}
+
+function alignFloor(model: HouseModel, width: number, depth: number): HouseModel {
+  const dx = (width - model.width) / 2;
+  const dz = (depth - model.depth) / 2;
+  if (Math.abs(dx) < 0.01 && Math.abs(dz) < 0.01) return model;
+  return {
+    ...model,
+    rooms: model.rooms.map((room) => ({ ...room, x: room.x + dx, z: room.z + dz })),
+    walls: model.walls.map((wall) =>
+      wall.axis === "x"
+        ? { ...wall, fixed: wall.fixed + dz, start: wall.start + dx, end: wall.end + dx }
+        : { ...wall, fixed: wall.fixed + dx, start: wall.start + dz, end: wall.end + dz },
+    ),
+    blocks: model.blocks.map((block) => ({ ...block, x: block.x + dx, z: block.z + dz })),
+    solids: model.solids.map((solid) =>
+      solid.axis === "x"
+        ? { ...solid, fixed: solid.fixed + dz, start: solid.start + dx, end: solid.end + dx }
+        : { ...solid, fixed: solid.fixed + dx, start: solid.start + dz, end: solid.end + dz },
+    ),
+    slabs: model.slabs.map((slab) => ({ ...slab, x: slab.x + dx, z: slab.z + dz })),
+    spawn: { ...model.spawn, x: model.spawn.x + dx, z: model.spawn.z + dz },
+  };
+}
+
+function buildFloorModel(rooms: Room[], kind: BlockKind, skipBlocks = false): HouseModel | null {
   const usable = usableRooms(rooms);
   if (usable.length === 0) return null;
   const scale = metersPerPercent(usable);
@@ -461,6 +514,8 @@ export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_K
   const houseRooms: HouseRoom[] = usable.map((room) => ({
     id: room.id,
     name: room.name,
+    floorNo: room.floorNo || 1,
+    yBase: 0,
     x: snap((room.box[0] - minX) * scale),
     z: snap((room.box[1] - minY) * scale),
     width: Math.max(1.1, snap((room.box[2] - room.box[0]) * scale)),
@@ -497,16 +552,80 @@ export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_K
   };
   return {
     rooms: houseRooms,
-    walls,
-    blocks: buildBlocks(walls, height, kind),
+    walls: walls.map((wall) => ({ ...wall, height })),
+    blocks: skipBlocks ? [] : buildBlocks(walls, height, kind),
     solids: buildSolids(walls, height, kind),
+    slabs: [
+      {
+        floorNo: houseRooms[0]?.floorNo ?? 1,
+        x: 0,
+        z: 0,
+        width,
+        depth,
+        y: 0,
+        thickness: SLAB_THICKNESS_M,
+      },
+      {
+        floorNo: houseRooms[0]?.floorNo ?? 1,
+        x: 0,
+        z: 0,
+        width,
+        depth,
+        y: height,
+        thickness: SLAB_THICKNESS_M,
+      },
+    ],
     width,
     depth,
     height,
     spawn: {
       ...spawn,
       yaw: spawnYaw(spawnRoom, walls, spawn.x, spawn.z),
+      floorNo: houseRooms[0]?.floorNo ?? 1,
     },
+  };
+}
+
+export function buildHouseModel(rooms: Room[], kind: BlockKind = DEFAULT_BLOCK_KIND): HouseModel | null {
+  const usable = usableRooms(rooms);
+  if (usable.length === 0) return null;
+  const floors = [...new Set(usable.map((room) => room.floorNo || 1))].sort((a, b) => a - b);
+  if (floors.length <= 1) return buildFloorModel(usable, kind);
+  const skipBlocks = usable.length > 80 || floors.length > 4;
+  const built = floors
+    .map((floorNo) => ({
+      floorNo,
+      model: buildFloorModel(
+        usable.filter((room) => (room.floorNo || 1) === floorNo),
+        kind,
+        skipBlocks,
+      ),
+    }))
+    .filter((item): item is { floorNo: number; model: HouseModel } => item.model != null);
+  if (built.length === 0) return null;
+  if (built.length === 1) return built[0]!.model;
+  const width = Math.max(...built.map((item) => item.model.width));
+  const depth = Math.max(...built.map((item) => item.model.depth));
+  const stacked: HouseModel[] = [];
+  let y = 0;
+  for (const item of built) {
+    const aligned = alignFloor(item.model, width, depth);
+    stacked.push(liftFloor(aligned, y, item.floorNo));
+    y += aligned.height + SLAB_THICKNESS_M;
+  }
+  const base = stacked.find((model) => model.rooms.some((room) => room.floorNo === 0 || room.floorNo === 1)) ?? stacked[0]!;
+  return {
+    rooms: stacked.flatMap((model) => model.rooms),
+    walls: stacked.flatMap((model) => model.walls),
+    blocks: stacked.flatMap((model) => model.blocks),
+    solids: stacked.flatMap((model) => model.solids),
+    slabs: stacked.flatMap((model, index) =>
+      model.slabs.filter((slab) => index === 0 || slab.y > (model.rooms[0]?.yBase ?? 0) + 0.05),
+    ),
+    width,
+    depth,
+    height: y - SLAB_THICKNESS_M,
+    spawn: base.spawn,
   };
 }
 
@@ -561,17 +680,32 @@ function hitsWall(model: HouseModel, x: number, z: number, radius: number): bool
   });
 }
 
-export function canWalkTo(model: HouseModel, x: number, z: number, radius = 0.42): boolean {
-  if (hitsWall(model, x, z, radius)) return false;
+export function canWalkTo(model: HouseModel, x: number, z: number, radius = 0.42, floorNo?: number): boolean {
+  const floorModel =
+    floorNo == null
+      ? model
+      : {
+          ...model,
+          walls: model.walls.filter((wall) => model.rooms.some((room) => room.floorNo === floorNo && Math.abs(room.yBase - wall.yBase) < 0.05)),
+          rooms: model.rooms.filter((room) => room.floorNo === floorNo),
+        };
+  if (hitsWall(floorModel, x, z, radius)) return false;
   const pad = 0.45;
-  return model.rooms.some(
+  return floorModel.rooms.some(
     (room) => x > room.x - pad && x < room.x + room.width + pad && z > room.z - pad && z < room.z + room.depth + pad,
   );
 }
 
-export function roomAt(model: HouseModel, x: number, z: number): HouseRoom | null {
+export function roomAt(model: HouseModel, x: number, z: number, floorNo?: number): HouseRoom | null {
   return (
-    model.rooms.find((room) => x >= room.x && x <= room.x + room.width && z >= room.z && z <= room.z + room.depth) ?? null
+    model.rooms.find(
+      (room) =>
+        (floorNo == null || room.floorNo === floorNo) &&
+        x >= room.x &&
+        x <= room.x + room.width &&
+        z >= room.z &&
+        z <= room.z + room.depth,
+    ) ?? null
   );
 }
 
@@ -580,6 +714,7 @@ export function wallAtPoint(model: HouseModel, x: number, y: number, z: number):
   let best: WallSegment | null = null;
   let bestDist = Infinity;
   for (const wall of model.walls) {
+    if (y < wall.yBase - 0.08 || y > wall.yBase + wall.height + 0.12) continue;
     const along = wall.axis === "x" ? x : z;
     const across = wall.axis === "x" ? z : x;
     if (along < wall.start - 0.08 || along > wall.end + 0.08) continue;
@@ -598,7 +733,7 @@ export function describeWall(
   kind: BlockKind = DEFAULT_BLOCK_KIND,
 ): WallDetails {
   const lengthM = wall.end - wall.start;
-  const heightM = model.height;
+  const heightM = wall.height || model.height;
   const openingsAreaM2 = wall.openings.reduce(
     (sum, opening) => sum + (opening.end - opening.start) * (opening.top - opening.bottom),
     0,

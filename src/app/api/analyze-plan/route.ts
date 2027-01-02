@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const analysis = await analyzeUploadedPlan(bytes, file.type || "application/octet-stream", file.name);
-    if (analysis.rooms.length === 0) {
+    if (analysis.rooms.length === 0 && analysis.geometry !== false) {
       return Response.json({ error: "VISION_EMPTY", analysis }, { status: 422 });
     }
     return Response.json(analysis);

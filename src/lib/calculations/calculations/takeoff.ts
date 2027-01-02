@@ -88,6 +88,8 @@ function withExplicitMeasures(room: TakeoffRoom, elements: VisionElementRow[]) {
   }
   if (!hasSlabs && room.slabThicknessM) input.slabThicknessM = room.slabThicknessM;
   if (room.roofArea != null) input.roofArea = room.roofArea;
+  if (room.excavation) input.excavation = room.excavation;
+  if (room.foundationVolume != null) input.foundationVolume = room.foundationVolume;
   if (room.openingsAreaM2 != null && room.openingsAreaM2 > 0 && !elements.some((el) => el.type === "door" || el.type === "window")) {
     input.openingsAreaM2 = room.openingsAreaM2;
   }
@@ -195,7 +197,7 @@ export function buildProjectTakeoff(
   const doorDecision = reconcileDoorCount(doorElements, roomFlags);
   const doorCount =
     doorElements.length > 0
-      ? dedupeDoors(doorElements).length
+      ? doorDecision.count
       : hasRoomDoorCounts
         ? countedDoors
         : doorDecision.count;

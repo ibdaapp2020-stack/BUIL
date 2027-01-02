@@ -1,4 +1,5 @@
 import type { BoqLine, Plan, PlanFile } from "@/types/domain";
+import { catalogSheet } from "@/lib/plans/sheetCatalog";
 
 export const WORK_TRADES = ["gypsum", "paint", "steel", "concrete", "blocks", "aluminum", "doors"] as const;
 
@@ -34,6 +35,8 @@ export function planKindOf(plan: Plan, file?: PlanFile | null): PlanTrade {
 }
 
 export function detectPlanTrade(text: string, fileName = ""): PlanTrade {
+  const catalog = catalogSheet(fileName, text);
+  if (catalog.trade !== "unknown" && catalog.role !== "unknown") return catalog.trade;
   const hay = `${text} ${fileName}`.toLowerCase();
   const looksArchitectural =
     hay.includes("שינה") ||

@@ -138,11 +138,37 @@ export function nearestRoomName(x: number, y: number, rooms: AnalyzedRoom[]): st
   return best?.name;
 }
 
+function clampOpenings(rooms: AnalyzedRoom[], openings: AnalyzedOpening[]): AnalyzedOpening[] {
+  const kept: AnalyzedOpening[] = [];
+  const doorsByRoom = new Map<string, number>();
+  const windowsByRoom = new Map<string, number>();
+  for (const opening of openings) {
+    const room = rooms.find((item) => item.name === opening.roomName);
+    const key = opening.roomName ?? "";
+    if (opening.type === "door") {
+      const used = doorsByRoom.get(key) ?? 0;
+      const cap = room?.isHall ? 4 : (room?.areaM2 ?? 12) < 4 ? 1 : (room?.areaM2 ?? 12) < 12 ? 2 : 3;
+      if (used >= cap) continue;
+      doorsByRoom.set(key, used + 1);
+    } else {
+      const used = windowsByRoom.get(key) ?? 0;
+      const cap = room?.isExternal ? 4 : 3;
+      if (used >= cap) continue;
+      windowsByRoom.set(key, used + 1);
+    }
+    kept.push(opening);
+  }
+  return kept;
+}
+
 export function finishPlanOpenings(rooms: AnalyzedRoom[], openings: AnalyzedOpening[]): { rooms: AnalyzedRoom[]; openings: AnalyzedOpening[] } {
-  const unique = dedupeOpenings(openings).map((opening) => ({
-    ...opening,
-    roomName: opening.roomName ?? nearestRoomName((opening.bbox[0] + opening.bbox[2]) / 2, (opening.bbox[1] + opening.bbox[3]) / 2, rooms),
-  }));
+  const unique = clampOpenings(
+    rooms,
+    dedupeOpenings(openings).map((opening) => ({
+      ...opening,
+      roomName: opening.roomName ?? nearestRoomName((opening.bbox[0] + opening.bbox[2]) / 2, (opening.bbox[1] + opening.bbox[3]) / 2, rooms),
+    })),
+  );
   return { rooms: applyOpeningCounts(rooms, unique), openings: unique };
 }
 

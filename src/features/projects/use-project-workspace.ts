@@ -10,6 +10,8 @@ import { RepositoryError } from "@/repositories/repository";
 import { useDialogStore } from "@/store/dialog-store";
 import { toast } from "@/store/toast-store";
 import { modelPlanId } from "@/lib/model3d/house-model";
+import { stackedProjectRooms } from "@/lib/plans/projectRooms";
+import { readRebarLayout, type RebarLayout } from "@/lib/plans/rebarParse";
 import type { BoqResponse, FileJobState, Plan, PlanElement, PlanFile, Project, Room, RoomUpdateInput } from "@/types/domain";
 import { humanizeJobError, isTerminalPhase, phaseFromJobStatus, type JobErrorCopy } from "@/utils/jobs";
 
@@ -37,6 +39,7 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
   const [planId, setPlanId] = useState<string | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [modelRooms, setModelRooms] = useState<Room[]>([]);
+  const [modelRebar, setModelRebar] = useState<RebarLayout | null>(null);
   const [files, setFiles] = useState<PlanFile[]>([]);
   const [elements, setElements] = useState<PlanElement[]>([]);
   const [boq, setBoq] = useState<BoqResponse | null>(null);
@@ -89,11 +92,20 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
       setFiles(data.files);
       setPlanId(nextPlan);
       const latestRooms = nextPlan ? await getRepository().listRooms(projectId, nextPlan) : [];
-      setRooms(latestRooms);
-      setModelRooms(
-        nextModelPlan && nextModelPlan !== nextPlan
-          ? await getRepository().listRooms(projectId, nextModelPlan)
-          : latestRooms,
+      const allRooms = (
+        await Promise.all(data.plans.map((plan) => getRepository().listRooms(projectId, plan.id)))
+      ).flat();
+      const stacked = stackedProjectRooms(data.plans, data.files, allRooms);
+      const projectRooms =
+        stacked.length > 0
+          ? stacked
+          : nextModelPlan && nextModelPlan !== nextPlan
+            ? await getRepository().listRooms(projectId, nextModelPlan)
+            : latestRooms;
+      setRooms(projectRooms);
+      setModelRooms(projectRooms);
+      setModelRebar(
+        data.plans.map((plan) => readRebarLayout(plan.rawMeta?.rebar)).find((item) => item) ?? null,
       );
       setElements(nextPlan ? await getRepository().listElements(projectId, nextPlan) : []);
       setError(null);
@@ -317,7 +329,6 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
   async function selectPlan(id: string) {
     setPlanId(id);
     try {
-      setRooms(await getRepository().listRooms(projectId, id));
       setElements(await getRepository().listElements(projectId, id));
     } catch (err) {
       toast.error(messageOf(err));
@@ -325,7 +336,8 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
   }
 
   async function renameRoom(roomId: string, currentName: string) {
-    if (!planId) return;
+    const room = rooms.find((item) => item.id === roomId);
+    if (!room) return;
     const next = await prompt({
       title: t("roomName"),
       label: t("roomName"),
@@ -337,18 +349,19 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     });
     if (!next || next === currentName) return;
     try {
-      await getRepository().updateRoom(projectId, planId, roomId, { name: next });
-      setRooms(await getRepository().listRooms(projectId, planId));
+      await getRepository().updateRoom(projectId, room.planId, roomId, { name: next });
+      await load(true);
     } catch (err) {
       toast.error(messageOf(err));
     }
   }
 
   async function saveRoom(roomId: string, input: RoomUpdateInput) {
-    if (!planId) return;
+    const room = rooms.find((item) => item.id === roomId);
+    if (!room) return;
     try {
-      await getRepository().updateRoom(projectId, planId, roomId, input);
-      setRooms(await getRepository().listRooms(projectId, planId));
+      await getRepository().updateRoom(projectId, room.planId, roomId, input);
+      await load(true);
       toast.success(t("roomSaved"));
     } catch (err) {
       toast.error(messageOf(err));
@@ -391,6 +404,7 @@ export function useProjectWorkspace(projectId: string, initialTab: number) {
     selectPlan,
     rooms,
     modelRooms,
+    modelRebar,
     files,
     elements,
     boq,

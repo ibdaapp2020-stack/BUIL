@@ -8,7 +8,6 @@ import { boqCategory } from "@/utils/boq";
 import { createId, nowIso } from "@/utils/id";
 import { detectFileType, isAllowedPlanFile, MAX_UPLOAD_FILES } from "@/config/env";
 import { analyzePlanInBrowser } from "@/lib/plans/clientAnalyze";
-import { isFinishPlanKind } from "@/lib/trades/work-trades";
 import { inferRoomFlags } from "@/lib/calculations";
 import {
   createSeed,
@@ -16,6 +15,11 @@ import {
   type MockDatabase,
   type StoredJob,
 } from "@/data/seed";
+import { mergeAvrahamiProjects } from "@/mocks/avrahamiProjects";
+import { enrichRoomsForTakeoff } from "@/lib/calculations/structureEstimate";
+import { loadPlanBlob, savePlanBlob } from "@/lib/plans/planBlobStore";
+import { readRebarLayout } from "@/lib/plans/rebarParse";
+import { stackedProjectRooms } from "@/lib/plans/projectRooms";
 import type {
   BoqLine,
   BoqQuery,
@@ -38,6 +42,27 @@ const DB_KEY = "kammut.mock.db";
 const TOKEN_KEY = "token";
 const QUEUE_MS = 700;
 const PROCESS_MS = 1600;
+const analysisQueue: Array<{ repo: MockRepository; jobId: string; fileId: string }> = [];
+let analysisPump: Promise<void> | null = null;
+
+async function pumpAnalysisQueue(): Promise<void> {
+  if (analysisPump) return analysisPump;
+  analysisPump = (async () => {
+    while (analysisQueue.length > 0) {
+      const next = analysisQueue.shift();
+      if (!next) break;
+      await next.repo.runPlanAnalysis(next.jobId, next.fileId);
+    }
+  })().finally(() => {
+    analysisPump = null;
+  });
+  return analysisPump;
+}
+
+function enqueueAnalysis(repo: MockRepository, jobId: string, fileId: string): void {
+  analysisQueue.push({ repo, jobId, fileId });
+  void pumpAnalysisQueue();
+}
 
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -98,7 +123,11 @@ export class MockRepository implements AppRepository {
       return seeded;
     }
     try {
-      return JSON.parse(raw) as MockDatabase;
+      const parsed = JSON.parse(raw) as MockDatabase;
+      if (mergeAvrahamiProjects(parsed)) {
+        this.store.setItem(DB_KEY, JSON.stringify(parsed));
+      }
+      return parsed;
     } catch {
       const seeded = createSeed();
       this.store.setItem(DB_KEY, JSON.stringify(seeded));
@@ -213,16 +242,13 @@ export class MockRepository implements AppRepository {
   }
 
   private roomsForTakeoff(projectId: string): Room[] {
-    const plans = this.db.plans
-      .filter((plan) => plan.projectId === projectId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const source =
-      plans.find((plan) => plan.rawMeta?.kind === "architectural") ??
-      plans.find((plan) => !isFinishPlanKind(plan.rawMeta?.kind)) ??
-      plans[0];
-    if (!source) return [];
-    const rooms = this.db.rooms.filter((room) => room.planId === source.id);
-    return rooms.length > 0 ? rooms : this.roomsForLatestPlan(projectId);
+    const plans = this.db.plans.filter((plan) => plan.projectId === projectId);
+    const files = this.db.files.filter((file) => file.projectId === projectId);
+    const rooms = this.db.rooms.filter((room) => plans.some((plan) => plan.id === room.planId));
+    const combined = stackedProjectRooms(plans, files, rooms);
+    const stacked = combined.length > 0 ? combined : this.roomsForLatestPlan(projectId);
+    const rebar = plans.map((plan) => readRebarLayout(plan.rawMeta?.rebar)).find((item) => item) ?? null;
+    return enrichRoomsForTakeoff(stacked, rebar);
   }
 
   private materializeVision(job: StoredJob): void {
@@ -232,31 +258,39 @@ export class MockRepository implements AppRepository {
     const createdAt = nowIso();
     const isDwg = file?.fileType === "dwg";
     const analyzed = job.analysis?.rooms ?? [];
+    const reference = job.analysis?.geometry === false;
+    const floorNos = new Set(analyzed.map((room) => room.floor));
     this.db.plans.push({
       id: planId,
       projectId: job.projectId,
       fileId: job.fileId,
-      floorsCount: 1,
+      floorsCount: Math.max(1, floorNos.size || (job.analysis?.floor != null ? 1 : 1)),
       scale: "1:50",
       rawMeta: {
-        source: analyzed.length > 0 ? "plan-ocr" : "mock-vision",
+        source: analyzed.length > 0 ? "plan-ocr" : reference ? "sheet-catalog" : "mock-vision",
         kind: job.analysis?.kind ?? "unknown",
         notes: job.analysis?.notes ?? [],
+        sheetRole: job.analysis?.sheetRole,
+        floor: job.analysis?.floor,
+        geometry: job.analysis?.geometry !== false,
+        rebar: job.analysis?.rebar ?? null,
         ...(isDwg ? { dwgConversion: "simulated" } : {}),
       },
       createdAt,
     });
-    const rooms = analyzed.length > 0 ? roomsFromAnalysis(planId, analyzed) : synthesizedRooms(planId);
+    const rooms = analyzed.length > 0 ? roomsFromAnalysis(planId, analyzed) : reference ? [] : synthesizedRooms(planId);
     this.db.rooms.push(...rooms);
     this.db.elements.push(
       ...(analyzed.length > 0
         ? elementsFromOpenings(planId, rooms, job.analysis?.openings ?? [])
-        : synthesizedElements(planId, rooms[0]?.id ?? null)),
+        : reference
+          ? []
+          : synthesizedElements(planId, rooms[0]?.id ?? null)),
     );
     job.applied = true;
   }
 
-  private async runPlanAnalysis(jobId: string, fileId: string): Promise<void> {
+  async runPlanAnalysis(jobId: string, fileId: string): Promise<void> {
     const job = this.db.jobs.find((item) => item.id === jobId);
     const stored = uploadedBlobs.get(fileId);
     if (!job || !stored) {
@@ -465,11 +499,13 @@ export class MockRepository implements AppRepository {
       this.db.files.push(stored);
       if (file.blob) {
         const buffer = await file.blob.arrayBuffer();
-        uploadedBlobs.set(stored.id, {
+        const storedBlob = {
           bytes: new Uint8Array(buffer),
           mime: stored.mime,
           filename: stored.originalName,
-        });
+        };
+        uploadedBlobs.set(stored.id, storedBlob);
+        void savePlanBlob(stored.id, storedBlob);
       }
       const fail = file.name.toLowerCase().includes("fail");
       const job: StoredJob = {
@@ -491,7 +527,7 @@ export class MockRepository implements AppRepository {
       };
       this.db.jobs.push(job);
       this.save();
-      if (file.blob && !fail) void this.runPlanAnalysis(job.id, stored.id);
+      if (file.blob && !fail) enqueueAnalysis(this, job.id, stored.id);
       const result = { jobId: job.id, jobStatus: job.status, file: stored };
       results.push(result);
       hooks?.onFileDone?.(index + 1, files.length, result);
@@ -514,7 +550,7 @@ export class MockRepository implements AppRepository {
     job.startedAt = stamp;
     job.updatedAt = stamp;
     this.save();
-    if (job.fileId && uploadedBlobs.has(job.fileId)) void this.runPlanAnalysis(job.id, job.fileId);
+    if (job.fileId && uploadedBlobs.has(job.fileId)) enqueueAnalysis(this, job.id, job.fileId);
     return { jobId: job.id, jobStatus: job.status };
   }
 
@@ -634,8 +670,19 @@ export class MockRepository implements AppRepository {
   async getBoq(projectId: string, query: BoqQuery): Promise<BoqResponse> {
     this.ownProject(projectId);
     const lang = query.lang;
-    const elements = this.elementsForProject(projectId);
     const rooms = this.roomsForTakeoff(projectId);
+    if (rooms.length > 0) {
+      const storedKeys = new Set(this.db.boq.filter((item) => item.projectId === projectId).map((item) => item.itemKey));
+      const needsStructure =
+        !storedKeys.has("concrete_columns") ||
+        !storedKeys.has("concrete_beams") ||
+        (rooms.some((room) => room.floorNo < 0) && !storedKeys.has("excavation"));
+      if (needsStructure) {
+        this.materializeCalc(projectId);
+        this.save();
+      }
+    }
+    const elements = this.elementsForProject(projectId);
     const ctx = accuracyContext(lang, elements, rooms);
     let lines: BoqLine[] = this.db.boq
       .filter((item) => item.projectId === projectId)
@@ -725,6 +772,26 @@ export class MockRepository implements AppRepository {
     const stored = uploadedBlobs.get(fileId);
     if (stored) {
       return { bytes: stored.bytes, filename: stored.filename, mime: stored.mime };
+    }
+    const persisted = await loadPlanBlob(fileId);
+    if (persisted) {
+      uploadedBlobs.set(fileId, persisted);
+      return persisted;
+    }
+    if (typeof fetch === "function") {
+      try {
+        const response = await fetch(`/api/local-plan?name=${encodeURIComponent(file.originalName)}`);
+        if (response.ok) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          const mime = response.headers.get("content-type") || file.mime || "application/pdf";
+          const recovered = { bytes, mime, filename: file.originalName };
+          uploadedBlobs.set(fileId, recovered);
+          void savePlanBlob(fileId, recovered);
+          return recovered;
+        }
+      } catch {
+        /* Local corpus lookup is optional. */
+      }
     }
     const text = `Kammut test mode\n${file.originalName}\nThese bytes are not an AI reading of the uploaded plan.\n`;
     return { bytes: new TextEncoder().encode(text), filename: `${file.originalName}.notice.txt`, mime: "text/plain" };
@@ -870,12 +937,12 @@ function roomsFromAnalysis(
       doorCount: room.doorCount,
       windowCount: room.windowCount,
       doorCountSource: room.doorCount != null ? "vision" : undefined,
-      isBathroom: flags.isBathroom,
-      isExternal: flags.isExternal,
-      isMamad: flags.isMamad,
-      isKitchen: flags.isKitchen,
-      isStorage: flags.isStorage,
-      isHall: flags.isHall,
+      isBathroom: Boolean(room.isBathroom) || flags.isBathroom,
+      isExternal: Boolean(room.isExternal) || flags.isExternal,
+      isMamad: Boolean(room.isMamad) || flags.isMamad,
+      isKitchen: Boolean(room.isKitchen) || flags.isKitchen,
+      isStorage: Boolean(room.isStorage) || flags.isStorage,
+      isHall: Boolean(room.isHall) || flags.isHall,
     };
   });
 }

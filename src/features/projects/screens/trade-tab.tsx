@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { OriginalFileViewer } from "@/components/plans/pdf-viewer";
-import { MockNotice } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, THead, Td, Th } from "@/components/ui/table";
@@ -11,9 +10,10 @@ import { ModelTab } from "@/features/projects/screens/model-tab";
 import { useI18n } from "@/hooks/use-i18n";
 import { DOOR_HEIGHT_M, DOOR_WIDTH_M, WINDOW_HEIGHT_M, WINDOW_SILL_M, WINDOW_WIDTH_M } from "@/lib/model3d/house-model";
 import { plansForTrade, tradeBoqLines, tradeTotal, type WorkTrade } from "@/lib/trades/work-trades";
-import { repositoryMode } from "@/repositories";
 import type { BoqResponse, Plan, PlanFile, Room } from "@/types/domain";
+import type { RebarLayout } from "@/lib/plans/rebarParse";
 import { formatQty } from "@/utils/boq";
+import { floorLabel } from "@/lib/plans/floorDetect";
 
 const TRADE_TITLE: Record<WorkTrade, "tradeGypsum" | "tradePaint" | "tradeSteel" | "tradeConcrete" | "tradeBlocks" | "tradeAluminum" | "tradeDoors"> = {
   gypsum: "tradeGypsum",
@@ -52,6 +52,7 @@ export function TradeTab({
   files,
   rooms,
   modelRooms,
+  modelRebar = null,
   boq,
 }: {
   projectId: string;
@@ -60,6 +61,7 @@ export function TradeTab({
   files: PlanFile[];
   rooms: Room[];
   modelRooms: Room[];
+  modelRebar?: RebarLayout | null;
   boq: BoqResponse | null;
 }) {
   const { t } = useI18n();
@@ -70,12 +72,11 @@ export function TradeTab({
 
   return (
     <div className="space-y-4">
-      {repositoryMode() !== "live" && <MockNotice />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm text-muted">
             <Link href={routes.project(projectId)} className="font-semibold text-primary">
-              {t("worksTab")}
+              {t("stagesTab")}
             </Link>
           </p>
           <h2 className="text-xl font-bold">{t(TRADE_TITLE[trade])}</h2>
@@ -130,6 +131,7 @@ export function TradeTab({
               <THead>
                 <tr>
                   <Th>{t("rooms")}</Th>
+                  <Th>{t("floor")}</Th>
                   <Th>{t("area")}</Th>
                   <Th>{t("wallArea")}</Th>
                   <Th>{t("doors")}</Th>
@@ -146,6 +148,7 @@ export function TradeTab({
                           <span className="ms-2 text-xs font-semibold text-slate-500">{t("mamadConcreteNote")}</span>
                         )}
                     </Td>
+                    <Td>{floorLabel(room.floorNo)}</Td>
                     <Td>{formatQty(room.areaM2)}</Td>
                     <Td>{formatQty(room.wallAreaM2)}</Td>
                     <Td>{room.doorCount ?? "—"}</Td>
@@ -202,7 +205,7 @@ export function TradeTab({
               file ? (
                 <div key={plan.id} className="space-y-2">
                   <p className="font-semibold">{file.originalName}</p>
-                  <OriginalFileViewer projectId={projectId} fileId={file.id} fileName={file.originalName} />
+                  <OriginalFileViewer projectId={projectId} fileId={file.id} fileName={file.originalName} rooms={rooms.filter((room) => room.planId === plan.id)} />
                 </div>
               ) : null,
             )
@@ -214,7 +217,7 @@ export function TradeTab({
           <CardTitle>{t("tradeModel")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <ModelTab rooms={modelRooms} initialTrade={trade} showNotice={false} />
+          <ModelTab rooms={modelRooms} plans={plans} files={files} rebar={modelRebar} initialTrade={trade} />
         </CardContent>
       </Card>
     </div>

@@ -55,4 +55,8 @@ export interface PlanAnalysisOutput {
   openings?: AnalyzedOpening[];
   notes: string[];
   source: "ocr-geometry" | "fixture" | "dxf" | "ifc";
+  geometry?: boolean;
+  sheetRole?: string;
+  floor?: number;
+  rebar?: import("./rebarParse").RebarLayout | null;
 }

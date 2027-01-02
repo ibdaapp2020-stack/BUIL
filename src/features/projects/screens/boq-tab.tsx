@@ -11,6 +11,7 @@ import { getRepository } from "@/repositories";
 import { toast } from "@/store/toast-store";
 import type { BoqCategory, BoqLine, BoqResponse, Room, SortDir } from "@/types/domain";
 import { boqCategory, formatQty } from "@/utils/boq";
+import { floorLabel } from "@/lib/plans/floorDetect";
 
 const filters: { id: BoqCategory; label: "filterAll" | "filterConcrete" | "filterBlocks" | "filterSteel" | "filterTiles" }[] = [
   { id: "all", label: "filterAll" },
@@ -74,6 +75,16 @@ export function BoqTab({
 
   const grandTotal = items.reduce((sum, line) => sum + (line.total ?? 0), 0);
   const priced = items.some((line) => line.unitPrice != null);
+  const floorTotals = useMemo(() => {
+    const map = new Map<number, { area: number; rooms: number }>();
+    for (const room of rooms) {
+      const current = map.get(room.floorNo) ?? { area: 0, rooms: 0 };
+      current.area += room.areaM2;
+      current.rooms += 1;
+      map.set(room.floorNo, current);
+    }
+    return [...map.entries()].sort((a, b) => a[0] - b[0]);
+  }, [rooms]);
 
   async function savePrice(line: BoqLine, raw: string) {
     if (raw.trim() === "") return;
@@ -100,6 +111,22 @@ export function BoqTab({
       </div>
       {response && response.roomCount > 0 && (
         <p className="text-sm text-muted">{t("boqBasedOnRooms", { count: response.roomCount })}</p>
+      )}
+      {floorTotals.length > 1 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("boqByFloor")}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {floorTotals.map(([floorNo, item]) => (
+              <p key={floorNo} className="text-sm">
+                <span className="font-semibold">{floorLabel(floorNo)}</span>
+                {" · "}
+                {item.rooms} {t("rooms")} · {formatQty(item.area)} m²
+              </p>
+            ))}
+          </CardContent>
+        </Card>
       )}
       <div className="flex flex-wrap gap-2">
         {filters.map((item) => (

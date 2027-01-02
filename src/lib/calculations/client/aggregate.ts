@@ -48,6 +48,8 @@ export function buildTakeoff(
       beamLength: room.beamLength,
       slabThicknessM: room.slabThicknessM,
       roofArea: room.roofArea,
+      excavation: room.excavation,
+      foundationVolume: room.foundationVolume,
     })),
     elements.map((element) => ({
       id: element.id,

@@ -173,6 +173,21 @@ describe("house 3d model", () => {
     expect(modelPlanId(plans)).toBe("arch");
   });
 
+  it("stacks a second floor above the first", () => {
+    const model = buildHouseModel([
+      room({ id: "a", name: "סלון", bbox: [10, 10, 40, 40], areaM2: 18, floorNo: 1 }),
+      room({ id: "b", name: "סלון", bbox: [10, 10, 40, 40], areaM2: 18, floorNo: 2 }),
+    ]);
+    expect(model).not.toBeNull();
+    const lower = model!.rooms.find((item) => item.floorNo === 1);
+    const upper = model!.rooms.find((item) => item.floorNo === 2);
+    expect(lower?.yBase).toBe(0);
+    expect(upper?.yBase).toBeGreaterThan(lower?.height ?? 0);
+    expect(upper?.yBase).toBeLessThan((lower?.height ?? 0) + 0.3);
+    expect(model!.slabs.length).toBeGreaterThan(2);
+    expect(model!.height).toBeGreaterThan(4);
+  });
+
   it("lets the walk camera pass through a door opening", () => {
     const model = buildHouseModel([
       room({ id: "a", name: "סלון", bbox: [10, 10, 40, 40], areaM2: 18 }),

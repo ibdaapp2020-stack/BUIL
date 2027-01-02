@@ -8,15 +8,19 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/hooks/use-i18n";
 import { isDxfPlan, isIfcPlan } from "@/lib/plans/fileKind";
 import { getRepository } from "@/repositories";
+import { FloorPlanCanvas } from "@/components/shared/floor-plan-canvas";
+import type { Room } from "@/types/domain";
 
 export function OriginalFileViewer({
   projectId,
   fileId,
   fileName,
+  rooms = [],
 }: {
   projectId: string;
   fileId: string;
   fileName: string;
+  rooms?: Room[];
 }) {
   const { t } = useI18n();
   const [url, setUrl] = useState<string | null>(null);
@@ -86,7 +90,15 @@ export function OriginalFileViewer({
       </CardHeader>
       <CardContent>
         {error && <p className="text-sm text-destructive">{error}</p>}
-        {kind === "none" && !error && <p className="text-sm text-muted">{t("pdfUnavailable")}</p>}
+        {kind === "none" && !error && rooms.length === 0 && <p className="text-sm text-muted">{t("pdfUnavailable")}</p>}
+        {kind === "none" && !error && rooms.length > 0 && (
+          <FloorPlanCanvas
+            rooms={rooms}
+            hint={t("planFallbackHint")}
+            roomCountLabel={t("planRoomCount", { count: rooms.length })}
+            onRoomTap={() => undefined}
+          />
+        )}
         {kind === "dxf" && bytes && (
           <div className="overflow-auto rounded-lg border border-border bg-slate-50" style={{ height: 480 }}>
             <div style={{ transform: `scale(${zoom})`, transformOrigin: "top center", width: `${100 / zoom}%` }}>

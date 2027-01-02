@@ -1,5 +1,6 @@
 import si from "@/constants/SI.json";
 import { buildTakeoff } from "@/lib/calculations/client/aggregate";
+import { mergeAvrahamiProjects } from "@/mocks/avrahamiProjects";
 import type { EngineeringRules, PlanElement, Room } from "@/types/domain";
 
 export const SI_RULES = si as EngineeringRules;
@@ -58,6 +59,10 @@ export interface StoredJob {
     kind: string;
     ceilingHeightM: number;
     notes: string[];
+    geometry?: boolean;
+    sheetRole?: string;
+    floor?: number;
+    rebar?: unknown;
     rooms: Array<{
       name: string;
       floor: number;
@@ -72,6 +77,12 @@ export interface StoredJob {
       confidenceScore: number;
       doorCount?: number;
       windowCount?: number;
+      isBathroom?: boolean;
+      isExternal?: boolean;
+      isMamad?: boolean;
+      isKitchen?: boolean;
+      isStorage?: boolean;
+      isHall?: boolean;
     }>;
     openings?: Array<{
       type: "door" | "window";
@@ -270,7 +281,7 @@ export function createSeed(): MockDatabase {
   const rooms = villaRooms();
   const elements = villaElements();
   const takeoff = buildTakeoff(rooms, SI_RULES, elements);
-  return {
+  const seeded: MockDatabase = {
     users: [
       {
         id: DEMO_USER_ID,
@@ -363,4 +374,6 @@ export function createSeed(): MockDatabase {
     ],
     sessions: [],
   };
+  mergeAvrahamiProjects(seeded);
+  return seeded;
 }

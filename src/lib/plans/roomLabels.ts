@@ -11,7 +11,7 @@ const LABELS: Array<{ name: string; roomType: string; keys: string[] }> = [
   { name: "מטבח", roomType: "kitchen", keys: ["מטבח", "מטבחון"] },
   { name: "פ. משפחה", roomType: "living", keys: ["משפחה", "פינת משפחה", "פ משפחה"] },
   { name: "ח. ארונות", roomType: "storage", keys: ["ארונות", "ארון"] },
-  { name: "ח. שירות", roomType: "service", keys: ["ח שירות", "חדר שירות"] },
+  { name: "ח. שירות", roomType: "service", keys: ["ח שירות", "חדר שירות", "כביסה"] },
   { name: "סלון", roomType: "living", keys: ["סלון"] },
   { name: "מרפסת", roomType: "balcony", keys: ["מרפסת", "מרפס"] },
   { name: "מעלית", roomType: "hall", keys: ["מעלית"] },

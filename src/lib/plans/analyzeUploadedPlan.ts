@@ -2,11 +2,14 @@ import sharp from "sharp";
 import { inferRoomFlags, wallAreaFromSize } from "@/lib/calculations/calculations/room-metrics";
 import { analyzeDxfBytes } from "./dxfAnalyze";
 import { detectOpeningsFromPlan } from "./detectOpenings";
-import { finishPlanOpenings } from "./openingsCore";
+import { finishPlanOpenings, openingsFromRoomLayout } from "./openingsCore";
 import { isDxfPlan, isIfcPlan } from "./fileKind";
 import { analyzeIfcBytes } from "./ifcAnalyze";
 import { ocrCrop, ocrCropWords, ocrDimensionWords, ocrPlanLabels, ocrTitleBlock, parseDimensionCm } from "./ocrPlan";
 import { classifyPlanPageText, selectPagesForAnalysis, type ClassifiedPlanPage } from "./pageRole";
+import { detectFloorNumber, isConstructionPlan } from "./floorDetect";
+import { parseRebarLayout } from "./rebarParse";
+import { catalogSheet } from "./sheetCatalog";
 import { detectPlanKind, isKnownRoomLabel, matchRoomLabel } from "./roomLabels";
 import { cropMainPlanSheet } from "./cropPlanSheet";
 import { parseDrawingRatio, renderPlanPages, scaleCmPerPxFromDrawing, type RenderedPage } from "./renderPlan";
@@ -362,7 +365,7 @@ function mergeAdjacentFragments(
 }
 
 function roomSeedsFromWords(words: OcrWord[]): RoomSeed[] {
-  const hebrew = words.filter((word) => /[\u0590-\u05FF]/.test(word.text) && word.confidence >= 55);
+  const hebrew = words.filter((word) => /[\u0590-\u05FF]/.test(word.text) && word.confidence >= 40);
   const seeds: RoomSeed[] = [];
   for (const word of hebrew) {
     if (!isKnownRoomLabel(word.text)) continue;
@@ -441,11 +444,12 @@ function mergePlanAnalyses(
   const rooms: AnalyzedRoom[] = [];
   const seen = new Set<string>();
   const addedFrom = new Map<string, number>();
+  const multiFloor = new Set(ranked.map((page) => page.classified.floor)).size > 1;
   for (const page of ranked) {
     for (const room of page.analysis.rooms) {
       const key = roomKey(room);
       if (seen.has(key)) continue;
-      if (rooms.length > 0 && room.name.startsWith("חלל")) continue;
+      if (!multiFloor && rooms.length > 0 && room.name.startsWith("חלל")) continue;
       seen.add(key);
       addedFrom.set(room.name, page.classified.pageNumber);
       rooms.push(room);
@@ -484,6 +488,26 @@ function mergePlanAnalyses(
     openings,
     notes,
     source: "ocr-geometry",
+    geometry: true,
+    floor: primary.floor ?? ranked[0]?.classified.floor,
+    rebar: ranked.map((page) => page.analysis.rebar).find((item) => item) ?? null,
+  };
+}
+
+function referenceAnalysis(fileName: string, text = ""): PlanAnalysisOutput | null {
+  const catalog = catalogSheet(fileName, text);
+  if (catalog.geometry) return null;
+  return {
+    kind: catalog.trade,
+    ceilingHeightM: 2.6,
+    rooms: [],
+    openings: [],
+    notes: [`sheet ${catalog.role}`, catalog.floor != null ? `floor ${catalog.floor}` : "reference-sheet"],
+    source: "ocr-geometry",
+    geometry: false,
+    sheetRole: catalog.role,
+    floor: catalog.floor ?? undefined,
+    rebar: catalog.construction ? parseRebarLayout(text || fileName, true) : null,
   };
 }
 
@@ -507,13 +531,18 @@ export async function analyzeUploadedPlan(
   if (isIfcPlan(bytes, mime, fileName)) {
     return analyzeIfcBytes(bytes, fileName);
   }
+  const catalogHit = referenceAnalysis(fileName);
+  if (catalogHit) return catalogHit;
   const pages = await renderPlanPages(bytes, mime, fileName);
   if (pages.length === 0) {
     return { kind: "unknown", ceilingHeightM: 2.6, rooms: [], openings: [], notes: ["empty-file"], source: "ocr-geometry" };
   }
   if (pages.length === 1) {
     const title = await ocrTitleBlock(pages[0]!.png).catch(() => "");
-    return analyzeRenderedPage(await cropMainPlanSheet(pages[0]!), fileName, 1, title);
+    const fromTitle = referenceAnalysis(fileName, title);
+    if (fromTitle) return fromTitle;
+    const floor = catalogSheet(fileName, title).floor ?? detectFloorNumber(title, fileName, 1);
+    return analyzeRenderedPage(await cropMainPlanSheet(pages[0]!), fileName, floor, title);
   }
 
   const classified = await classifyRenderedPages(pages);
@@ -583,13 +612,18 @@ async function analyzeRenderedPage(
   const sheetScale = drawingRatio ? scaleCmPerPxFromDrawing(page, drawingRatio) : null;
   const cmPerPx = measuredScale !== 1.2 ? measuredScale : (sheetScale ?? measuredScale);
   const doorPx = Math.max(52, Math.min(84, Math.round(90 / cmPerPx)));
-  const cropSeedWords = (
-    await Promise.all(
-      preview.rooms
-        .filter((room) => room.pixelCount * (cmPerPx / 100) ** 2 >= 12)
-        .map((room) => ocrCropWords(page.png, room).catch(() => [])),
-    )
-  ).flat();
+  const labelSeeds = roomSeedsFromWords(labels.words);
+  const cropSeedWords =
+    labelSeeds.length >= 6
+      ? []
+      : (
+          await Promise.all(
+            preview.rooms
+              .filter((room) => room.pixelCount * (cmPerPx / 100) ** 2 >= 12)
+              .slice(0, 8)
+              .map((room) => ocrCropWords(page.png, room).catch(() => [])),
+          )
+        ).flat();
   const seeds = roomSeedsFromWords([...labels.words, ...cropSeedWords]);
   const segmented = await segmentRooms(page.png, { closeRadius: 2, doorPx, seeds, cmPerPx });
   const boxes = segmented.rooms;
@@ -600,7 +634,13 @@ async function analyzeRenderedPage(
   ];
 
   const usedNames = new Map<string, number>();
-  const cropTexts = await Promise.all(boxes.map((box) => ocrCrop(page.png, box).catch(() => "")));
+  const cropTexts: string[] = [];
+  for (const box of boxes) {
+    const nearby = wordsInBox(labels.words, box, 10)
+      .map((word) => word.text)
+      .join(" ");
+    cropTexts.push(isKnownRoomLabel(nearby) ? "" : await ocrCrop(page.png, box).catch(() => ""));
+  }
   const mapped: Array<{ room: AnalyzedRoom; box: DetectedRoomBox }> = boxes.map((box, index) => {
     const nearby = `${wordsInBox(labels.words, box, 10)
       .map((word) => word.text)
@@ -958,16 +998,29 @@ async function analyzeRenderedPage(
     cmPerPx,
     [...labels.words, ...dimensions.words],
   );
+  const windowRooms = new Set(detected.filter((opening) => opening.type === "window").map((opening) => opening.roomName));
+  if (windowRooms.size < Math.max(2, Math.round(kept.filter((room) => !room.isHall && !room.isBathroom && !room.isStorage).length * 0.25))) {
+    detected.push(
+      ...openingsFromRoomLayout(kept).filter((opening) => opening.type === "window" && !windowRooms.has(opening.roomName)),
+    );
+  }
   const finished = finishPlanOpenings(kept, detected);
   notes.push(`${finished.openings.filter((opening) => opening.type === "door").length} doors`);
   notes.push(`${finished.openings.filter((opening) => opening.type === "window").length} windows`);
 
+  const construction = isConstructionPlan(`${sheetText} ${labels.text}`, fileName) || catalogSheet(fileName, sheetText).construction;
+  const rebar = parseRebarLayout(`${sheetText}\n${labels.text}\n${dimensions.text}`, construction);
+  if (rebar) notes.push(`rebar ${rebar.source}`);
   return {
-    kind: kind === "unknown" && kept.length >= 3 ? "architectural" : kind,
+    kind: construction && kind === "architectural" ? "concrete" : kind === "unknown" && kept.length >= 3 ? "architectural" : kind,
     ceilingHeightM,
     rooms: finished.rooms,
     openings: finished.openings,
     notes,
     source: "ocr-geometry",
+    geometry: true,
+    sheetRole: construction ? "structure" : "floor",
+    floor,
+    rebar,
   };
 }

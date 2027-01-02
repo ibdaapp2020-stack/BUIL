@@ -3,23 +3,27 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MockNotice } from "@/components/shared/chrome";
 import { routes } from "@/config/routes";
 import { useI18n } from "@/hooks/use-i18n";
-import { plansForTrade, tradeBoqLines, tradeTotal, WORK_TRADES, type WorkTrade } from "@/lib/trades/work-trades";
-import { repositoryMode } from "@/repositories";
+import { projectStages, type BuildStage } from "@/lib/plans/buildStages";
+import { plansForTrade, tradeBoqLines, type WorkTrade } from "@/lib/trades/work-trades";
 import type { BoqResponse, FileJobState, Plan, PlanFile, Room } from "@/types/domain";
-import { formatQty } from "@/utils/boq";
 import { AiTab } from "@/features/projects/screens/ai-tab";
 
-const TRADE_COPY: Record<WorkTrade, { title: "tradeGypsum" | "tradePaint" | "tradeSteel" | "tradeConcrete" | "tradeBlocks" | "tradeAluminum" | "tradeDoors"; blurb: "tradeGypsumBlurb" | "tradePaintBlurb" | "tradeSteelBlurb" | "tradeConcreteBlurb" | "tradeBlocksBlurb" | "tradeAluminumBlurb" | "tradeDoorsBlurb" }> = {
-  gypsum: { title: "tradeGypsum", blurb: "tradeGypsumBlurb" },
-  paint: { title: "tradePaint", blurb: "tradePaintBlurb" },
-  steel: { title: "tradeSteel", blurb: "tradeSteelBlurb" },
-  concrete: { title: "tradeConcrete", blurb: "tradeConcreteBlurb" },
-  blocks: { title: "tradeBlocks", blurb: "tradeBlocksBlurb" },
-  aluminum: { title: "tradeAluminum", blurb: "tradeAluminumBlurb" },
-  doors: { title: "tradeDoors", blurb: "tradeDoorsBlurb" },
+const STAGE_COPY: Record<
+  BuildStage,
+  {
+    title: "stageSite" | "stageStructure" | "stageMasonry" | "stageOpenings" | "stageFinishes" | "stageComplete";
+    hint: "stageSiteHint" | "stageStructureHint" | "stageMasonryHint" | "stageOpeningsHint" | "stageFinishesHint" | "stageCompleteHint";
+    trades: WorkTrade[];
+  }
+> = {
+  site: { title: "stageSite", hint: "stageSiteHint", trades: [] },
+  structure: { title: "stageStructure", hint: "stageStructureHint", trades: ["concrete", "steel"] },
+  masonry: { title: "stageMasonry", hint: "stageMasonryHint", trades: ["blocks"] },
+  openings: { title: "stageOpenings", hint: "stageOpeningsHint", trades: ["doors", "aluminum"] },
+  finishes: { title: "stageFinishes", hint: "stageFinishesHint", trades: ["gypsum", "paint"] },
+  complete: { title: "stageComplete", hint: "stageCompleteHint", trades: [] },
 };
 
 export function OverviewTab({
@@ -51,49 +55,67 @@ export function OverviewTab({
 }) {
   const { t } = useI18n();
   const lines = boq?.boq ?? [];
+  const stageState = projectStages(plans, files, rooms);
 
   return (
     <div className="space-y-4">
-      {repositoryMode() !== "live" && <MockNotice />}
-      <div className="rounded-xl border border-border bg-slate-50 px-4 py-3">
-        <p className="font-semibold">{t("worksHubTitle")}</p>
-        <p className="mt-1 text-sm text-muted">{t("worksHubHint")}</p>
+      <div className="rounded-xl border border-border bg-white px-4 py-3">
+        <p className="font-semibold">{t("stagesHubTitle")}</p>
+        <p className="mt-1 text-sm text-muted">{t("stagesHubHint")}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button asChild>
+        <Button onClick={onOpenPlans}>{t("uploadPlan")}</Button>
+        <Button variant="outline" asChild>
           <Link href={routes.project(projectId, "model")}>{t("openCombinedModel")}</Link>
         </Button>
-        <Button variant="outline" onClick={onOpenPlans}>{t("uploadPlan")}</Button>
         <Button variant="outline" asChild>
           <Link href={routes.project(projectId, "boq")}>{t("openBoq")}</Link>
         </Button>
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {WORK_TRADES.map((trade) => {
-          const tradePlans = plansForTrade(plans, files, trade);
-          const tradeLines = tradeBoqLines(lines, trade);
-          const total = tradeTotal(tradeLines);
+      <ol className="space-y-3">
+        {stageState.stages.map((stage, index) => {
+          const copy = STAGE_COPY[stage.id];
+          const tradePlans = copy.trades.flatMap((trade) => plansForTrade(plans, files, trade));
+          const tradeLines = copy.trades.flatMap((trade) => tradeBoqLines(lines, trade));
           return (
-            <Card key={trade}>
-              <CardHeader>
-                <CardTitle>{t(TRADE_COPY[trade].title)}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted">{t(TRADE_COPY[trade].blurb)}</p>
-                <p className="text-sm">
-                  {t("tradePlansCount", { count: tradePlans.length })} · {t("tradeItemsCount", { count: tradeLines.length })}
-                </p>
-                <p className="text-lg font-bold">
-                  {total == null ? t("noPrice") : `${formatQty(total)} ₪`}
-                </p>
-                <Button asChild size="sm">
-                  <Link href={routes.trade(projectId, trade)}>{t("openTrade")}</Link>
-                </Button>
-              </CardContent>
-            </Card>
+            <li key={stage.id}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>
+                    {index + 1}. {t(copy.title)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted">{t(copy.hint)}</p>
+                  <p className="text-sm">
+                    {t(stage.readiness === "ready" ? "stageReady" : stage.readiness === "estimate" ? "stageEstimate" : "stageMissing")}
+                    {" · "}
+                    {t("tradePlansCount", { count: stage.planCount })}
+                    {tradeLines.length > 0 ? ` · ${t("tradeItemsCount", { count: tradeLines.length })}` : ""}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {stage.canVisualize && (
+                      <Button asChild size="sm">
+                        <Link href={`${routes.project(projectId, "model")}?stage=${stage.id}`}>{t("openStageModel")}</Link>
+                      </Button>
+                    )}
+                    {copy.trades.map((trade) => (
+                      <Button key={trade} asChild size="sm" variant="outline">
+                        <Link href={routes.trade(projectId, trade)}>{t(trade === "concrete" ? "tradeConcrete" : trade === "steel" ? "tradeSteel" : trade === "blocks" ? "tradeBlocks" : trade === "doors" ? "tradeDoors" : trade === "aluminum" ? "tradeAluminum" : trade === "gypsum" ? "tradeGypsum" : "tradePaint")}</Link>
+                      </Button>
+                    ))}
+                    {!stage.canVisualize && (
+                      <Button size="sm" variant="outline" onClick={onOpenPlans}>
+                        {t("uploadPlan")}
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </li>
           );
         })}
-      </div>
+      </ol>
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
           <p className="text-sm text-muted">{t("plansCountShort")}</p>

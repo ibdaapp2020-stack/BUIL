@@ -4,17 +4,17 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FloorPlanCanvas } from "@/components/shared/floor-plan-canvas";
 import { routes } from "@/config/routes";
-import { MockNotice } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, THead, Td, Th } from "@/components/ui/table";
 import { useI18n } from "@/hooks/use-i18n";
-import { repositoryMode } from "@/repositories";
 import type { Room, RoomUpdateInput } from "@/types/domain";
 import { formatQty } from "@/utils/boq";
 import { extractBbox } from "@/utils/floor-plan";
 import { withWaste } from "@/lib/plans/takeoffMeasure";
+import { floorLabel } from "@/lib/plans/floorDetect";
+import { floorsOf } from "@/lib/plans/projectRooms";
 
 export function RoomsTab({
   projectId,
@@ -30,9 +30,19 @@ export function RoomsTab({
   calcRunning: boolean;
 }) {
   const { t } = useI18n();
-  const [selectedId, setSelectedId] = useState<string | null>(rooms[0]?.id ?? null);
-  const selected = rooms.find((room) => room.id === selectedId) ?? rooms[0] ?? null;
-  const withBbox = useMemo(() => rooms.filter((room) => extractBbox(room)), [rooms]);
+  const floors = useMemo(() => floorsOf(rooms), [rooms]);
+  const [floor, setFloor] = useState<number | "all">(floors[0] ?? "all");
+  const visibleRooms = useMemo(
+    () => (floor === "all" ? rooms : rooms.filter((room) => room.floorNo === floor)),
+    [floor, rooms],
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(visibleRooms[0]?.id ?? rooms[0]?.id ?? null);
+  const selected = visibleRooms.find((room) => room.id === selectedId) ?? visibleRooms[0] ?? rooms[0] ?? null;
+  const canvasRooms = useMemo(() => {
+    const source = floor === "all" ? rooms.filter((room) => room.floorNo === (selected?.floorNo ?? floors[0])) : visibleRooms;
+    return source.filter((room) => extractBbox(room));
+  }, [floor, floors, rooms, selected?.floorNo, visibleRooms]);
+  const withBbox = canvasRooms;
   const [draft, setDraft] = useState<RoomUpdateInput>({});
 
   function select(room: Room) {
@@ -53,46 +63,73 @@ export function RoomsTab({
     return <p className="text-sm text-muted">{t("noRoomsYet")}</p>;
   }
 
-  const current = selected ?? rooms[0];
+  const current = selected ?? visibleRooms[0] ?? rooms[0];
 
   return (
     <div className="space-y-4">
-      {repositoryMode() !== "live" && <MockNotice />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="rounded-lg border border-border bg-slate-50 px-3 py-2 text-sm text-muted">{t("canvasSchematic")}</p>
         <Button asChild variant="outline">
           <Link href={routes.project(projectId, "model")}>{t("openModel3d")}</Link>
         </Button>
       </div>
+      {floors.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={floor === "all" ? "primary" : "outline"} onClick={() => setFloor("all")}>
+            {t("allFloors")}
+          </Button>
+          {floors.map((item) => (
+            <Button
+              key={item}
+              size="sm"
+              variant={floor === item ? "primary" : "outline"}
+              onClick={() => {
+                setFloor(item);
+                const first = rooms.find((room) => room.floorNo === item);
+                if (first) select(first);
+              }}
+            >
+              {floorLabel(item)}
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="grid min-w-0 gap-4 xl:grid-cols-[240px_1fr]">
         <Card>
           <CardHeader>
             <CardTitle>{t("rooms")}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-1 p-2">
-            {rooms.map((room) => (
-              <button
-                key={room.id}
-                type="button"
-                onClick={() => select(room)}
-                className={`block w-full rounded-lg px-3 py-2 text-start text-sm ${current.id === room.id ? "bg-blue-50 font-bold text-primary" : "hover:bg-slate-50"}`}
-              >
-                {room.name}
-                {(room.isMamad || /ממ"ד|ממד|mamad/i.test(room.name)) && (
-                  <span className="ms-2 text-[11px] font-semibold text-slate-500">{t("mamadConcreteNote")}</span>
-                )}
-              </button>
+          <CardContent className="space-y-3 p-2">
+            {(floor === "all" ? floors : [floor]).map((floorNo) => (
+              <div key={String(floorNo)} className="space-y-1">
+                <p className="px-3 pt-1 text-xs font-bold text-muted">{floorLabel(floorNo)}</p>
+                {rooms
+                  .filter((room) => room.floorNo === floorNo)
+                  .map((room) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => select(room)}
+                      className={`block w-full rounded-lg px-3 py-2 text-start text-sm ${current.id === room.id ? "bg-blue-50 font-bold text-primary" : "hover:bg-slate-50"}`}
+                    >
+                      {room.name}
+                      {(room.isMamad || /ממ"ד|ממד|mamad/i.test(room.name)) && (
+                        <span className="ms-2 text-[11px] font-semibold text-slate-500">{t("mamadConcreteNote")}</span>
+                      )}
+                    </button>
+                  ))}
+              </div>
             ))}
           </CardContent>
         </Card>
         <div className="min-w-0 space-y-4">
           {withBbox.length > 0 && (
             <FloorPlanCanvas
-              rooms={rooms}
+              rooms={canvasRooms}
               hint={t("takeoffHint")}
               roomCountLabel={t("planRoomCount", { count: withBbox.length })}
               onRoomTap={(id) => {
-                const room = rooms.find((item) => item.id === id);
+                const room = visibleRooms.find((item) => item.id === id) ?? rooms.find((item) => item.id === id);
                 if (room) select(room);
               }}
               takeoff={{
@@ -155,10 +192,10 @@ export function RoomsTab({
                   </tr>
                 </THead>
                 <tbody>
-                  {rooms.map((room) => (
+                  {visibleRooms.map((room) => (
                     <tr key={room.id}>
                       <Td>{room.name}</Td>
-                      <Td>{room.floorNo}</Td>
+                      <Td>{floorLabel(room.floorNo)}</Td>
                       <Td>{formatQty(room.areaM2)}</Td>
                       <Td>{formatQty(room.wallAreaM2)}</Td>
                       <Td>{room.doorCount ?? "—"}</Td>

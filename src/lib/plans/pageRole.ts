@@ -1,3 +1,5 @@
+import { detectFloorNumber } from "./floorDetect";
+
 export type PlanPageRole = "floor" | "overlay" | "skip" | "unknown";
 
 export interface ClassifiedPlanPage {
@@ -20,11 +22,8 @@ function sheetLabel(text: string): string {
 }
 
 export function detectPlanPageFloor(text: string, pageNumber: number): number {
-  const hay = sheetLabel(text);
-  if (/תכנית גג|תוכנית גג|קומה\s*ב|קומה ב'|floor\s*2|second floor/.test(hay)) return 2;
-  if (/מרתף|קומת מרתף|basement/.test(hay)) return 0;
-  const numbered = hay.match(/קומה\s*(\d+)/) ?? hay.match(/floor\s*(\d+)/);
-  if (numbered?.[1]) return Number(numbered[1]);
+  const detected = detectFloorNumber(text, "", Number.NaN);
+  if (Number.isFinite(detected)) return detected;
   return pageNumber > 0 ? 1 : 1;
 }
 

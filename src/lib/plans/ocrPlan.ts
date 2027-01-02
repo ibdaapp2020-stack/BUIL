@@ -7,6 +7,16 @@ import type { OcrWord } from "./types";
 const MAX_OCR_EDGE = 2800;
 
 let workerPromise: Promise<Worker> | null = null;
+let ocrChain: Promise<unknown> = Promise.resolve();
+
+function enqueueOcr<T>(task: () => Promise<T>): Promise<T> {
+  const run = ocrChain.then(task, task);
+  ocrChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 function fitOcrScale(width: number, height: number, preferred: number): number {
   const longest = Math.max(width, height) * preferred;
@@ -98,14 +108,16 @@ export async function ocrCrop(png: Buffer, box: { minX: number; minY: number; ma
     .normalize()
     .png()
     .toBuffer();
-  const worker = await getWorker();
-  await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, user_defined_dpi: "300" });
-  try {
-    const result = await worker.recognize(crop, {}, { text: true, blocks: true });
-    return result.data.text ?? "";
-  } finally {
-    await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: "300" });
-  }
+  return enqueueOcr(async () => {
+    const worker = await getWorker();
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, user_defined_dpi: "300" });
+    try {
+      const result = await withTimeout(worker.recognize(crop, {}, { text: true, blocks: true }), 60000, "OCR_TIMEOUT");
+      return result.data.text ?? "";
+    } finally {
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: "300" });
+    }
+  });
 }
 
 export async function ocrCropWords(
@@ -141,18 +153,14 @@ export async function ocrTitleBlock(png: Buffer): Promise<string> {
   return `${left.text}\n${right.text}\n${bottom.text}`;
 }
 
-export async function ocrPlanLabels(
+async function ocrPreparedRegion(
   png: Buffer,
-  crop?: { minX: number; minY: number; maxX: number; maxY: number },
+  left: number,
+  top: number,
+  width: number,
+  height: number,
 ): Promise<{ text: string; words: OcrWord[] }> {
-  const meta = await sharp(png).metadata();
-  const pageW = meta.width ?? 1;
-  const pageH = meta.height ?? 1;
-  const left = Math.max(0, Math.min(crop?.minX ?? 0, pageW - 1));
-  const top = Math.max(0, Math.min(crop?.minY ?? 0, pageH - 1));
-  const width = Math.max(1, Math.min((crop?.maxX ?? pageW - 1) - left + 1, pageW - left));
-  const height = Math.max(1, Math.min((crop?.maxY ?? pageH - 1) - top + 1, pageH - top));
-  const scale = fitOcrScale(width, height, width < 1400 ? 2 : 1.5);
+  const scale = fitOcrScale(width, height, width < 1400 ? 2 : 1.6);
   const prepared = await sharp(png)
     .extract({ left, top, width, height })
     .grayscale()
@@ -171,6 +179,50 @@ export async function ocrPlanLabels(
       h: word.h / scale,
     })),
   };
+}
+
+export async function ocrPlanLabels(
+  png: Buffer,
+  crop?: { minX: number; minY: number; maxX: number; maxY: number },
+): Promise<{ text: string; words: OcrWord[] }> {
+  const meta = await sharp(png).metadata();
+  const pageW = meta.width ?? 1;
+  const pageH = meta.height ?? 1;
+  const left = Math.max(0, Math.min(crop?.minX ?? 0, pageW - 1));
+  const top = Math.max(0, Math.min(crop?.minY ?? 0, pageH - 1));
+  const width = Math.max(1, Math.min((crop?.maxX ?? pageW - 1) - left + 1, pageW - left));
+  const height = Math.max(1, Math.min((crop?.maxY ?? pageH - 1) - top + 1, pageH - top));
+  if (Math.max(width, height) <= 1700) {
+    return ocrPreparedRegion(png, left, top, width, height);
+  }
+
+  const cols = width > 2400 ? 3 : 2;
+  const rows = height > 2400 ? 3 : 2;
+  const overlap = 140;
+  const tileW = Math.ceil(width / cols) + overlap;
+  const tileH = Math.ceil(height / rows) + overlap;
+  const texts: string[] = [];
+  const words: OcrWord[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const x = Math.min(left + width - 80, left + Math.floor((col * width) / cols));
+      const y = Math.min(top + height - 80, top + Math.floor((row * height) / rows));
+      const w = Math.min(tileW, left + width - x);
+      const h = Math.min(tileH, top + height - y);
+      if (w < 80 || h < 80) continue;
+      const part = await ocrPreparedRegion(png, x, y, w, h).catch(() => ({ text: "", words: [] as OcrWord[] }));
+      if (part.text.trim()) texts.push(part.text);
+      for (const word of part.words) {
+        const duplicate = words.some(
+          (other) =>
+            other.text === word.text &&
+            Math.hypot(other.x + other.w / 2 - (word.x + word.w / 2), other.y + other.h / 2 - (word.y + word.h / 2)) < 18,
+        );
+        if (!duplicate) words.push(word);
+      }
+    }
+  }
+  return { text: texts.join("\n"), words };
 }
 
 let engWorkerPromise: Promise<Worker> | null = null;
@@ -205,12 +257,14 @@ async function recognizeOnce(png: Buffer, langs: "heb+eng" | "eng"): Promise<{ t
 }
 
 export async function ocrImage(png: Buffer, langs: "heb+eng" | "eng" = "heb+eng"): Promise<{ text: string; words: OcrWord[] }> {
-  try {
-    return await recognizeOnce(png, langs);
-  } catch {
-    await terminateOcr();
-    return recognizeOnce(png, langs);
-  }
+  return enqueueOcr(async () => {
+    try {
+      return await recognizeOnce(png, langs);
+    } catch {
+      await terminateOcr();
+      return recognizeOnce(png, langs);
+    }
+  });
 }
 
 function scaleWord(word: OcrWord, scale: number, dx = 0, dy = 0): OcrWord {

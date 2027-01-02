@@ -91,8 +91,9 @@ async function thickWallScore(png: Buffer, left: number, width: number, height: 
 }
 
 export async function cropMainPlanSheet(page: RenderedPage): Promise<RenderedPage> {
-  if (page.width / Math.max(page.height, 1) < 1.55) return page;
-  page = await trimTitleStrip(page);
+  page = await trimTitleStrip(page, "right");
+  page = await trimTitleStrip(page, "left");
+  if (page.width / Math.max(page.height, 1) < 1.2 && page.width < 1800) return enlargePlan(page);
   const { data, info } = await sharp(page.png).greyscale().raw().toBuffer({ resolveWithObject: true });
   const bands = 40;
   const ink = columnInk(data, info.width, info.height, bands);
@@ -123,26 +124,40 @@ export async function cropMainPlanSheet(page: RenderedPage): Promise<RenderedPag
   return enlargePlan({ ...page, png, width, height: page.height });
 }
 
-async function trimTitleStrip(page: RenderedPage): Promise<RenderedPage> {
+async function trimTitleStrip(page: RenderedPage, side: "left" | "right"): Promise<RenderedPage> {
   const { data, info } = await sharp(page.png).greyscale().raw().toBuffer({ resolveWithObject: true });
   const bands = 24;
   const ink = columnInk(data, info.width, info.height, bands);
-  const right = ink.slice(-4);
-  const inner = ink.slice(0, -4);
-  const rightPeak = Math.max(...right, 0);
+  const edge = side === "right" ? ink.slice(-4) : ink.slice(0, 4);
+  const inner = side === "right" ? ink.slice(0, -4) : ink.slice(4);
+  const edgePeak = Math.max(...edge, 0);
   const innerMedian = [...inner].sort((a, b) => a - b)[Math.floor(inner.length / 2)] ?? 0;
-  if (rightPeak < innerMedian * 1.35) return page;
-  let cut = bands - 4;
-  for (let i = bands - 5; i >= Math.floor(bands * 0.62); i -= 1) {
+  if (edgePeak < innerMedian * 1.35) return page;
+  let cut = side === "right" ? bands - 4 : 4;
+  if (side === "right") {
+    for (let i = bands - 5; i >= Math.floor(bands * 0.62); i -= 1) {
+      if ((ink[i] ?? 0) <= innerMedian * 0.72) {
+        cut = i + 1;
+        break;
+      }
+    }
+    if (cut >= bands - 1) return page;
+    const width = Math.max(32, Math.round((cut / bands) * page.width));
+    if (width >= page.width * 0.94) return page;
+    const png = await sharp(page.png).extract({ left: 0, top: 0, width, height: page.height }).png().toBuffer();
+    return { ...page, png, width, height: page.height };
+  }
+  for (let i = 5; i <= Math.ceil(bands * 0.38); i += 1) {
     if ((ink[i] ?? 0) <= innerMedian * 0.72) {
-      cut = i + 1;
+      cut = i;
       break;
     }
   }
-  if (cut >= bands - 1) return page;
-  const width = Math.max(32, Math.round((cut / bands) * page.width));
-  if (width >= page.width * 0.94) return page;
-  const png = await sharp(page.png).extract({ left: 0, top: 0, width, height: page.height }).png().toBuffer();
+  if (cut <= 1) return page;
+  const left = Math.min(page.width - 32, Math.round((cut / bands) * page.width));
+  if (left <= page.width * 0.06) return page;
+  const width = page.width - left;
+  const png = await sharp(page.png).extract({ left, top: 0, width, height: page.height }).png().toBuffer();
   return { ...page, png, width, height: page.height };
 }
 

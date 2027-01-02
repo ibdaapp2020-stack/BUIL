@@ -107,6 +107,8 @@ export interface TakeoffRoom {
   beamLength?: number;
   slabThicknessM?: number;
   roofArea?: number;
+  excavation?: { length: number; width: number; depth: number };
+  foundationVolume?: number;
 }
 
 export interface TakeoffLine {

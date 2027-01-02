@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { ErrorState, Spinner } from "@/components/shared/chrome";
 import { Button } from "@/components/ui/button";
 import { routes, type ProjectTab } from "@/config/routes";
+import { ProjectPath } from "@/components/projects/project-path";
 import { TradeTab } from "@/features/projects/screens/trade-tab";
 import { isWorkTrade } from "@/lib/trades/work-trades";
 import { BoqTab } from "@/features/projects/screens/boq-tab";
@@ -18,15 +18,6 @@ import { useProjectWorkspace } from "@/features/projects/use-project-workspace";
 import { useI18n } from "@/hooks/use-i18n";
 import { getRepository } from "@/repositories";
 import { toast } from "@/store/toast-store";
-
-const TABS: { id: ProjectTab; label: "worksTab" | "plansSection" | "rooms" | "model3d" | "boq" | "reports" }[] = [
-  { id: "overview", label: "worksTab" },
-  { id: "plans", label: "plansSection" },
-  { id: "model", label: "model3d" },
-  { id: "rooms", label: "rooms" },
-  { id: "boq", label: "boq" },
-  { id: "reports", label: "reports" },
-];
 
 export function ProjectShellScreen({ projectId, tab, trade }: { projectId: string; tab: ProjectTab; trade?: string }) {
   const activeTrade = isWorkTrade(trade) ? trade : null;
@@ -79,17 +70,7 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
           <Button variant="danger" onClick={() => void workspace.deleteProject()}>{t("deleteProject")}</Button>
         </div>
       </div>
-      <div className="flex gap-1 overflow-x-auto border-b border-border">
-        {TABS.map((item) => (
-          <Link
-            key={item.id}
-            href={routes.project(projectId, item.id)}
-            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-semibold ${tab === item.id && !activeTrade ? "border-primary text-primary" : "border-transparent text-muted"}`}
-          >
-            {t(item.label)}
-          </Link>
-        ))}
-      </div>
+      <ProjectPath projectId={projectId} tab={activeTrade ? "overview" : tab} />
       {activeTrade && (
         <TradeTab
           projectId={projectId}
@@ -98,6 +79,7 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
           files={workspace.files}
           rooms={workspace.rooms}
           modelRooms={workspace.modelRooms}
+          modelRebar={workspace.modelRebar}
           boq={workspace.boq}
         />
       )}
@@ -140,7 +122,9 @@ export function ProjectShellScreen({ projectId, tab, trade }: { projectId: strin
           onRecalculate={() => void workspace.runCalc()}
         />
       )}
-      {!activeTrade && tab === "model" && <ModelTab rooms={workspace.modelRooms} />}
+      {!activeTrade && tab === "model" && (
+        <ModelTab rooms={workspace.modelRooms} plans={workspace.plans} files={workspace.files} rebar={workspace.modelRebar} />
+      )}
       {!activeTrade && tab === "boq" && (
         <BoqTab
           response={workspace.boq}

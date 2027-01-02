@@ -329,6 +329,7 @@ export async function detectOpeningsFromPlan(
     else if (/חלון|window|\bW\d+/i.test(label)) type = "window";
     else if (swing && widthM <= 1.3) type = "door";
     else if (widthM >= 0.7 && widthM <= 1.15 && neighbor && owner) type = "door";
+    else if (!swing && widthM >= 0.6 && widthM <= 2.8 && owner && !neighbor) type = "window";
     if (!type) continue;
     const bbox = openingBox(gap.x, gap.y, gap.widthPx, gap.horizontal, w, h);
     found.push({
